@@ -38,6 +38,18 @@ for e in list(app.notes.values()):
 app.notes.clear()
 note = app.create_new_note()
 te = note.text_edit
+
+from PyQt6.QtTest import QTest as _QTest
+from PyQt6.QtCore import Qt as _Qt
+def press_tab(te, block, delta):
+    """Tab (+1) / Shift+Tab (-1) with the caret on `block` — the real key
+    path (_indent_check_rows), as a user indents (review 2026-11 K-113)."""
+    c = te.textCursor(); c.setPosition(block.position() + block.length() - 1); te.setTextCursor(c)
+    if delta > 0:
+        _QTest.keyClick(te, _Qt.Key.Key_Tab)
+    else:
+        _QTest.keyClick(te, _Qt.Key.Key_Backtab, _Qt.KeyboardModifier.ShiftModifier)
+
 doc = te.document()
 
 def build():
@@ -48,7 +60,7 @@ def build():
         c = te.textCursor(); c.setPosition(b.position()); te.setTextCursor(c)
         te.toggle_checklist()
     for bn in (1, 2):
-        te._change_indent(doc.findBlockByNumber(bn), +1)
+        press_tab(te, doc.findBlockByNumber(bn), +1)
 
 def g(bn):
     return te.document().findBlockByNumber(bn).text()[:1]
@@ -92,10 +104,10 @@ c = te.textCursor(); c.setPosition(b2.position())
 c.movePosition(QTextCursor.MoveOperation.EndOfBlock); te.setTextCursor(c)
 te._handle_checklist_enter()                                # new item at child indent
 te.textCursor().insertText("extra")
-# it is already a child (same indent); outdent then re-indent to exercise _change_indent
-te._change_indent(te.textCursor().block(), -1)             # becomes sibling of parent
+# it is already a child (same indent); Shift+Tab then Tab — the real keys
+press_tab(te, te.textCursor().block(), -1)             # becomes sibling of parent
 check("outdent: invariant holds", invariant_broken() == [])
-te._change_indent(te.textCursor().block(), +1)             # back under the parent
+press_tab(te, te.textCursor().block(), +1)             # back under the parent
 check("indent: invariant holds", invariant_broken() == [])
 check("indent: parent unchecked (a child is undone)", g(0) == CHECK_EMPTY)
 

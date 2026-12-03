@@ -20,6 +20,12 @@ TRASH_LIMIT   = 50
 
 APP_VERSION = "1.0"
 
+# ── Text size range (pt) ──────────────────────────────────────────────────────
+# One range for every way to set a size: the size popup, ▲▼ and the "More
+# fonts…" dialog (which cut at 72 — review 2026-11 K-52).
+FONT_SIZE_MIN = 8
+FONT_SIZE_MAX = 96
+
 # ── Donations ─────────────────────────────────────────────────────────────────
 # Shown as the "Buy me a coffee" button in the About dialog.
 DONATE_URL = "https://ko-fi.com/G2A425K6GE"

@@ -159,20 +159,6 @@ def make_header_btn(text: str, tooltip: str, font_size: int = 14, w: int = 24, h
     return btn
 
 
-TEXT_COLOR_BTN_STYLE = """
-    QPushButton {{
-        background: transparent;
-        border: none;
-        border-radius: 3px;
-        color: {color};
-        font-weight: bold;
-        font-size: 16px;
-        padding: 0;
-    }}
-    QPushButton:hover {{ background: rgba(0,0,0,0.07); }}
-"""
-
-
 # ── Per-note auto-contrast ink ────────────────────────────────────────────────
 @dataclass(frozen=True)
 class Ink:
@@ -357,14 +343,6 @@ def palette_real(hex_color: str) -> str:
     return _PALETTE_TO_LIGHT.get(hex_color.lower(), hex_color)
 
 
-def palette_display(hex_color: str, dark: bool) -> str:
-    """The colour drawn for a stored colour on a light/dark note: on a dark note
-    a light-side palette colour shows its dark twin; anything else unchanged."""
-    if not dark:
-        return hex_color
-    return _PALETTE_TO_DARK.get(hex_color.lower(), hex_color)
-
-
 # The document stores the LIGHT-note look of everything the note's ink decides
 # — palette colours, link colours, the explicit checklist ink — and the editor
 # DRAWS the dark-note look (widgets._InkHighlighter). A flip is then never a
@@ -482,13 +460,19 @@ def note_ink(base: QColor, auto: bool = True) -> Ink:
 def fmt_btn_style(ink: Ink, extra: str = "") -> str:
     """Toolbar formatting button (B/I/U/S/bullet/check/font ▲▼)."""
     tail = f"\n    QPushButton {{ {extra} }}" if extra else ""
+    # A button that can't act here (K-33: { } on a list, ☑ in code) is FADED
+    # and never highlighted: without this rule it drew exactly like an
+    # enabled one (measured 2026-11-24) — "greyed out" was only a flag.
+    faint = QColor(ink.ink)
     return f"""
     QPushButton {{
         background: transparent; border: none; border-radius: 3px;
         color: {ink.ink}; font-size: 15px; padding: 0;
     }}
     QPushButton:hover   {{ color: {ink.ink_hover}; background: {ink.hover_bg}; }}
-    QPushButton:checked {{ color: {ink.ink_active}; background: {ink.active_bg}; }}{tail}
+    QPushButton:checked {{ color: {ink.ink_active}; background: {ink.active_bg}; }}
+    QPushButton:disabled {{ color: rgba({faint.red()}, {faint.green()}, {faint.blue()}, 90);
+        background: transparent; }}{tail}
     """
 
 

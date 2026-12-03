@@ -39,14 +39,18 @@ tw = tabs[0]
 
 secs = shortcuts.sections()
 check("one tab per catalog section", tw.count() == len(secs))
+# Shown text: a literal "&" is stored doubled ("&&") so Qt doesn't eat it as a
+# mnemonic (K-102).
+def shown(i):
+    return tw.tabText(i).replace("&&", "&")
 check("tab labels are the section titles",
-      [tw.tabText(i) for i in range(tw.count())] == [t for t, _ in secs])
+      [shown(i) for i in range(tw.count())] == [t for t, _ in secs])
 
 # ── each tab holds its own rows, and only its own ────────────────────────────
 def labels_of(i):
     return [l.text() for l in tw.widget(i).findChildren(QLabel)]
 
-by_title = {tw.tabText(i): labels_of(i) for i in range(tw.count())}
+by_title = {shown(i): labels_of(i) for i in range(tw.count())}
 check("the Note tab holds Duplicate", any("Duplicate" in t for t in by_title["Note"]))
 check("Duplicate is not on the Global tab",
       not any("Duplicate" in t for t in by_title["Global"]))

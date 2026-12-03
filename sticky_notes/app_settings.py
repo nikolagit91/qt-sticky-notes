@@ -6,8 +6,10 @@ interval. Mixin: StickyNotesApp inherits it, so each method still operates on
 """
 import os
 import json
+import datetime
 
 from .config import SETTINGS_FILE
+from .i18n import tr
 from .theme import coerce_border_mode
 from .theme_schedule import coerce_hhmm
 
@@ -40,52 +42,81 @@ class SettingsMixin:
         try:
             with open(SETTINGS_FILE, encoding="utf-8") as f:
                 data = json.load(f)
-                # Numeric settings go through _num: ranges mirror the Settings
-                # controls (spin boxes / sliders), so a hand-edited or
-                # version-drifted value can never make the UI unusable.
-                self._set_backup_interval(
-                    _num(data.get("backup_interval", 0), 0, 0, 1440), save=False)
-                self._default_font_family = data.get("font_family", self._default_font_family)
-                self._default_font_size   = _num(data.get("font_size", self._default_font_size),
-                                                 self._default_font_size, 8, 72)
-                self._autostart_enabled   = data.get("autostart",   self._autostart_enabled)
-                self._ui_scale            = _num(data.get("ui_scale", self._ui_scale),
-                                                 self._ui_scale, 1.0, 2.0, float)
-                self._hotkey_enabled      = data.get("hotkey_enabled", self._hotkey_enabled)
-                self._hotkey_binding      = data.get("hotkey_binding", self._hotkey_binding)
-                self._hotkey_clip_enabled = data.get("hotkey_clip_enabled", self._hotkey_clip_enabled)
-                self._hotkey_clip_binding = data.get("hotkey_clip_binding", self._hotkey_clip_binding)
-                self._hotkey_search_enabled = data.get("hotkey_search_enabled", self._hotkey_search_enabled)
-                self._hotkey_search_binding = data.get("hotkey_search_binding", self._hotkey_search_binding)
-                self._language            = data.get("language", self._language)
-                self._snap_to_grid        = data.get("snap_to_grid", self._snap_to_grid)
-                self._snap_to_notes       = data.get("snap_to_notes", self._snap_to_notes)
-                self._snap_size           = data.get("snap_size", self._snap_size)
-                self._grid_size           = _num(data.get("grid_size", self._grid_size),
-                                                 self._grid_size, 5, 100)
-                self._tray_scroll_enabled = data.get("tray_scroll_enabled", self._tray_scroll_enabled)
-                self._default_note_width  = _num(data.get("note_width", self._default_note_width),
-                                                 self._default_note_width, 240, 1200)
-                self._default_note_height = _num(data.get("note_height", self._default_note_height),
-                                                 self._default_note_height, 168, 1000)
-                self._note_opacity        = _num(data.get("note_opacity", self._note_opacity),
-                                                 self._note_opacity, 40, 100)
-                self._auto_contrast       = data.get("auto_contrast", self._auto_contrast)
-                self._clean_mode          = data.get("clean_mode", self._clean_mode)
-                self._code_blocks         = data.get("code_blocks", self._code_blocks)
-                self._note_border         = coerce_border_mode(data.get("note_border", self._note_border))
-                _mode = data.get("theme", self._theme_mode)
-                self._theme_mode = _mode if _mode in ("light", "dark", "auto") else "light"
-                self._theme_dark_start = coerce_hhmm(
-                    data.get("theme_dark_start", self._theme_dark_start), self._theme_dark_start)
-                self._theme_dark_end = coerce_hhmm(
-                    data.get("theme_dark_end", self._theme_dark_end), self._theme_dark_end)
-                if self._theme_mode != "auto":
-                    self._theme = self._theme_mode
-                # auto: _theme (efektivna) ostaje kakvu je izracunao early blok /
-                # zivi scheduler — load NE smije pregaziti raspored.
+            if not isinstance(data, dict):
+                raise ValueError("not a JSON object")
+        except Exception as e:
+            # Unreadable: keep it aside instead of letting the first saved
+            # setting overwrite it with defaults (review 2026-11 K-95).
+            print(f"[load settings] unreadable: {e}")
+            self._set_aside_corrupt_settings()
+            return
+        try:
+            # Numeric settings go through _num: ranges mirror the Settings
+            # controls (spin boxes / sliders), so a hand-edited or
+            # version-drifted value can never make the UI unusable.
+            self._set_backup_interval(
+                _num(data.get("backup_interval", 0), 0, 0, 1440), save=False)
+            self._default_font_family = data.get("font_family", self._default_font_family)
+            self._default_font_size   = _num(data.get("font_size", self._default_font_size),
+                                             self._default_font_size, 8, 72)
+            self._autostart_enabled   = data.get("autostart",   self._autostart_enabled)
+            self._ui_scale            = _num(data.get("ui_scale", self._ui_scale),
+                                             self._ui_scale, 1.0, 2.0, float)
+            self._hotkey_enabled      = data.get("hotkey_enabled", self._hotkey_enabled)
+            self._hotkey_binding      = data.get("hotkey_binding", self._hotkey_binding)
+            self._hotkey_clip_enabled = data.get("hotkey_clip_enabled", self._hotkey_clip_enabled)
+            self._hotkey_clip_binding = data.get("hotkey_clip_binding", self._hotkey_clip_binding)
+            self._hotkey_search_enabled = data.get("hotkey_search_enabled", self._hotkey_search_enabled)
+            self._hotkey_search_binding = data.get("hotkey_search_binding", self._hotkey_search_binding)
+            self._language            = data.get("language", self._language)
+            self._snap_to_grid        = data.get("snap_to_grid", self._snap_to_grid)
+            self._snap_to_notes       = data.get("snap_to_notes", self._snap_to_notes)
+            self._snap_size           = data.get("snap_size", self._snap_size)
+            self._grid_size           = _num(data.get("grid_size", self._grid_size),
+                                             self._grid_size, 5, 100)
+            self._tray_scroll_enabled = data.get("tray_scroll_enabled", self._tray_scroll_enabled)
+            self._default_note_width  = _num(data.get("note_width", self._default_note_width),
+                                             self._default_note_width, 240, 1200)
+            self._default_note_height = _num(data.get("note_height", self._default_note_height),
+                                             self._default_note_height, 168, 1000)
+            self._note_opacity        = _num(data.get("note_opacity", self._note_opacity),
+                                             self._note_opacity, 40, 100)
+            self._auto_contrast       = data.get("auto_contrast", self._auto_contrast)
+            self._clean_mode          = data.get("clean_mode", self._clean_mode)
+            self._code_blocks         = data.get("code_blocks", self._code_blocks)
+            self._note_border         = coerce_border_mode(data.get("note_border", self._note_border))
+            _mode = data.get("theme", self._theme_mode)
+            self._theme_mode = _mode if _mode in ("light", "dark", "auto") else "light"
+            self._theme_dark_start = coerce_hhmm(
+                data.get("theme_dark_start", self._theme_dark_start), self._theme_dark_start)
+            self._theme_dark_end = coerce_hhmm(
+                data.get("theme_dark_end", self._theme_dark_end), self._theme_dark_end)
+            if self._theme_mode != "auto":
+                self._theme = self._theme_mode
+            # auto: _theme (efektivna) ostaje kakvu je izracunao early blok /
+            # zivi scheduler — load NE smije pregaziti raspored.
         except Exception as e:
             print(f"[load settings] error: {e}")
+
+    def _set_aside_corrupt_settings(self):
+        """Move an unreadable settings.json to settings.json.corrupt-<ts> and
+        queue the same recovery message the note files use. Settings have no
+        backup generation, so this copy is the only way back to them."""
+        kept = None
+        try:
+            ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
+            preserved = f"{SETTINGS_FILE}.corrupt-{ts}"
+            os.replace(SETTINGS_FILE, preserved)
+            kept = os.path.basename(preserved)
+        except Exception as e:
+            print(f"[load settings] could not set aside: {e}")
+        name = os.path.basename(SETTINGS_FILE)
+        msg = tr('"{name}" could not be read and no valid backup was found.').format(name=name)
+        if kept:
+            msg += "\n" + tr('The damaged file was kept as "{kept}" so no data was overwritten.').format(kept=kept)
+        alerts = getattr(self, "_storage_alerts", None)
+        if alerts is not None:
+            alerts.append(msg)
 
     def _set_backup_interval(self, minutes: int, save: bool = True):
         self._backup_interval_minutes = minutes

@@ -88,7 +88,8 @@ c = te.textCursor(); c.setPosition(0); c.setPosition(6, QTextCursor.MoveMode.Kee
 te.setTextCursor(c); n._apply_text_color(RED)
 check("pick red on a selection: 'A' red", glyph() == RED)
 
-# ── selection starting in a CHECKED row: the row keeps its colour, so must "A" ─
+# ── selection starting in a CHECKED row: the row takes the colour too (faded —
+#    option B, 2026-11-22), so "A" shows it, read AFTER the done look is back ─
 te.setCurrentCharFormat(QTextCharFormat())
 te.setPlainText("gotovo\nostalo")
 for bn in (0, 1):
@@ -99,8 +100,11 @@ done = QTextCursor(doc); done.setPosition(3); done.setPosition(4, QTextCursor.Mo
 done_colour = done.charFormat().foreground().color().name()
 c = te.textCursor(); c.setPosition(2); c.setPosition(doc.characterCount() - 1, QTextCursor.MoveMode.KeepAnchor)
 te.setTextCursor(c); n._apply_text_color(RED)
-check("pick red with selection starting in a checked row: 'A' shows that row's "
-      "real (kept) colour, not red", glyph() == done_colour and done_colour != RED)
+done = QTextCursor(doc); done.setPosition(3); done.setPosition(4, QTextCursor.MoveMode.KeepAnchor)
+dc = done.charFormat().foreground().color()
+check("pick red with selection starting in a checked row: the row is red, faded",
+      dc.name() == RED and dc.alpha() < 255 and done_colour != RED)
+check("pick red with selection starting in a checked row: 'A' shows red", glyph() == RED)
 
 # ── links don't count as a text colour ───────────────────────────────────────
 fresh('<p>vidi <a href="https://example.com">example.com</a></p>')

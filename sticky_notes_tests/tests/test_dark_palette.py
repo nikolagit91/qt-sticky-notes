@@ -34,14 +34,15 @@ app._snap_to_grid = app._snap_to_notes = app._snap_size = False
 app._theme = "light"; th.apply_theme("light")
 n = app.create_new_note()
 check("light picker uses pastels", n._note_palette() is StickyNote.NOTE_COLORS)
-check("light default note colour", app._default_note_color() == "#fff59d")
+check("new note in light mode is yellow", n.color == "#fff59d")
 
 # dark mode → picker offers the dark set, and every dark swatch is actually dark
 app._theme = "dark"; th.apply_theme("dark")
 pal = n._note_palette()
 check("dark picker uses dark set", pal is StickyNote.DARK_NOTE_COLORS)
-check("dark default note colour", app._default_note_color() == "#2b2b30")
-check("dark default is one of the dark swatches", "#2b2b30" in pal.values())
+nd = app.create_new_note()
+check("new note in dark mode is the dark default", nd.color == "#2b2b30")
+check("dark default is one of the dark swatches", nd.color in pal.values())
 from PyQt6.QtGui import QColor
 all_dark = all(th._rel_luminance(QColor(c)) < th.LIGHT_INK_THRESHOLD for c in pal.values())
 check("every dark swatch flips to light ink (auto-contrast)", all_dark)

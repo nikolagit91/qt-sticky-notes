@@ -48,7 +48,11 @@ def sizes(lo, hi):
     out = []
     for p in range(lo, hi):
         c = QTextCursor(doc); c.setPosition(p); c.setPosition(p+1, QTextCursor.MoveMode.KeepAnchor)
-        out.append(round(c.charFormat().fontPointSize(), 1))
+        # EFFECTIVE size (what renders / what the size box shows): an unset size
+        # (0) means the document default. The old te.clear() on an already-empty
+        # note stamped an explicit 13 via the spurious empty-note reset (review
+        # 2026-11 K-4); without it the empty row inherits 13 — same rendering.
+        out.append(float(note._effective_point_size(c.charFormat())))
     return out
 
 # Layout: "red 1"=0..4, sep=5, empty row=6, "red 2"=7..11

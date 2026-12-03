@@ -33,6 +33,18 @@ from sticky_notes.widgets import CHECK_EMPTY, CHECK_DONE
 note = app.create_new_note()
 te = note.text_edit
 
+from PyQt6.QtTest import QTest as _QTest
+from PyQt6.QtCore import Qt as _Qt
+def press_tab(te, block, delta):
+    """Tab (+1) / Shift+Tab (-1) with the caret on `block` — the real key
+    path (_indent_check_rows), as a user indents (review 2026-11 K-113)."""
+    c = te.textCursor(); c.setPosition(block.position() + block.length() - 1); te.setTextCursor(c)
+    if delta > 0:
+        _QTest.keyClick(te, _Qt.Key.Key_Tab)
+    else:
+        _QTest.keyClick(te, _Qt.Key.Key_Backtab, _Qt.KeyboardModifier.ShiftModifier)
+
+
 def build_tree():
     """roditelj / dva uvucena djeteta / separator (obican red) / samostalna stavka."""
     te.setPlainText("roditelj\ndijete1\ndijete2\nobicno\nsolo")
@@ -44,7 +56,7 @@ def build_tree():
         te.toggle_checklist()
     # uvuci djecu (Tab razina 1)
     for bn in (1, 2):
-        te._change_indent(doc.findBlockByNumber(bn), +1)
+        press_tab(te, doc.findBlockByNumber(bn), +1)
     return doc
 
 def glyph(bn):

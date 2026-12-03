@@ -133,7 +133,7 @@ class TrayMixin:
             None,
             (tr("Notes Manager"),  self.show_manager),
             (tr("Settings"),       self.show_settings),
-            (tr("Toggle theme"),   lambda: self._set_theme("light" if self._theme == "dark" else "dark")),
+            (tr("Toggle theme"),   self._toggle_theme),
             (tr("Keyboard shortcuts…"), self.show_shortcuts),
             (tr("About"),          self.show_about),
             None,

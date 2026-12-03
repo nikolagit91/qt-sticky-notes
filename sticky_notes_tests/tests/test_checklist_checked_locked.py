@@ -1,6 +1,7 @@
 """Guard: a CHECKED (☑) checklist row is locked. Its text can't be typed into,
-pasted into, cut, IME-composed into, dropped into or dragged out of; any delete
-that reaches it removes the WHOLE row (never leaves a bare "☑ " box or a partial
+pasted into, IME-composed into, dropped into or dragged out of; any delete
+that reaches it removes the WHOLE row — and so does a cut, which also puts that
+whole row on the clipboard (2026-11-25; before that cut did nothing) (never leaves a bare "☑ " box or a partial
 "☑ mli"). Structure stays free: Enter at the end adds a fresh item, Enter at the
 start pushes the row down, Tab/Alt+↑↓ still work, a click on the box unchecks it.
 
@@ -47,7 +48,7 @@ E, D = CHECK_EMPTY, CHECK_DONE
 START = [f"{E} prvi", f"{D} mlijeko", f"{E} treci"]
 
 def lines():
-    return [doc.findBlockByNumber(i).text() for i in range(doc.blockCount())]
+    return [doc.findBlockByNumber(i).text().replace("\u00a0", " ") for i in range(doc.blockCount())]
 
 def setup(texts=("prvi", "mlijeko", "treci"), tick=(1,)):
     """Checklist rows from `texts`, rows in `tick` checked."""
@@ -191,16 +192,74 @@ check("paste over a checked row's text changes nothing", lines() == START)
 setup(); caret(pos(0, 6)); te.paste()
 check("paste into an unchecked row still works", lines()[0] == f"{E} prviPASTE")
 
-# ── cut ───────────────────────────────────────────────────────────────────────
-setup(); select(pos(1, 2), pos(1, 9)); key(Qt.Key.Key_X, Qt.KeyboardModifier.ControlModifier)
-check("Ctrl+X on a checked row's text changes nothing", lines() == START)
-setup(); select(pos(1, 2), pos(1, 9)); key(Qt.Key.Key_Delete, Qt.KeyboardModifier.ShiftModifier)
-check("Shift+Delete (cut) on a checked row's text changes nothing", lines() == START)
-setup(); select(pos(1, 2), pos(1, 9)); key(Qt.Key.Key_C, Qt.KeyboardModifier.ControlModifier)
+# ── cut = Delete + clipboard (user 2026-11-25) ───────────────────────────────
+# Cut removes EXACTLY what Delete would (a checked row whole, edge-touching
+# selections trimmed) and puts exactly that on the clipboard: what disappears
+# is what pastes back. Until 2026-11-25 cut on a checked row did nothing.
+CTRL, SHIFT = Qt.KeyboardModifier.ControlModifier, Qt.KeyboardModifier.ShiftModifier
+def removed_by(a, b, how):
+    """Run `how` on selection a..b ((row, offset) pairs, None = the note's
+    end) from START; return (lines, clipboard text)."""
+    QApplication.clipboard().setText("SENTINEL")
+    setup()
+    select(pos(*a), doc.characterCount() - 1 if b is None else pos(*b))
+    how()
+    QApplication.processEvents()
+    return lines(), QApplication.clipboard().text().replace("\u00a0", " ")
+ctrl_x = lambda: key(Qt.Key.Key_X, CTRL)
+shift_del = lambda: key(Qt.Key.Key_Delete, SHIFT)
+delete = lambda: key(Qt.Key.Key_Delete)
+for label, (a, b), gone in (
+        ("part of a checked row", ((1, 2), (1, 9)), f"{D} mlijeko"),
+        ("a checked row's text", ((1, 0), (1, 9)), f"{D} mlijeko"),
+        ("from an unchecked row into a checked one", ((0, 3), (1, 5)), f"rvi\n{D} mlijeko"),
+        ("across a checked row", ((0, 3), (2, 3)), f"rvi\n{D} mlijeko\n{E} t"),
+        ("ending at a checked row's start", ((0, 0), (1, 0)), f"{E} prvi"),
+        ("everything (Ctrl+A)", ((0, 0), None),
+         f"{E} prvi\n{D} mlijeko\n{E} treci")):
+    want, _ = removed_by(a, b, delete)
+    for kname, how in (("Ctrl+X", ctrl_x), ("Shift+Delete", shift_del)):
+        got, clip = removed_by(a, b, how)
+        check(f"{kname} on {label}: note as after Delete", got == want)
+        check(f"{kname} on {label}: clipboard = what disappeared", clip == gone)
+        if got != want or clip != gone:
+            print("      ", got, "vs", want, "|", repr(clip), "vs", repr(gone))
+setup(); select(pos(1, 2), pos(1, 9)); ctrl_x()
+QApplication.processEvents(); te.undo(); QApplication.processEvents()
+check("Ctrl+X on a checked row: one Ctrl+Z brings it back", lines() == START)
+setup(); select(pos(1, 2), pos(1, 9)); delete(); te.undo(); caret_del = te.textCursor().position()
+setup(); select(pos(1, 2), pos(1, 9)); ctrl_x(); te.undo()
+check("Ctrl+X then Ctrl+Z: caret where it is after Delete then Ctrl+Z",
+      te.textCursor().position() == caret_del)
+QApplication.clipboard().setText("SENTINEL")
+setup(); caret(pos(1, 5)); ctrl_x()
+check("Ctrl+X with no selection on a checked row changes nothing (Qt: cut needs a selection)",
+      lines() == START and QApplication.clipboard().text().replace("\u00a0", " ") == "SENTINEL")
+# moving items: cut a checked row, paste it elsewhere → still a checked, done row
+setup(); select(pos(0, 0), pos(1, 9)); ctrl_x()
+c = te.textCursor(); c.movePosition(QTextCursor.MoveOperation.End); te.setTextCursor(c)
+key(Qt.Key.Key_Return); key(Qt.Key.Key_Return)     # new item, then out of the list
+key(Qt.Key.Key_V, CTRL)
+moved = doc.findBlockByNumber(2)
+it = moved.begin(); done_text_struck = None
+while not it.atEnd():
+    f = it.fragment(); it += 1
+    if "mlijeko" in f.text().replace("\u00a0", " "):
+        done_text_struck = f.charFormat().fontStrikeOut()
+check("cut rows pasted back: same rows, checked one still checked",
+      lines() == [f"{E} treci", f"{E} prvi", f"{D} mlijeko"])
+check("cut checked row pasted back: still drawn done (struck through)", done_text_struck is True)
+setup(); select(pos(1, 2), pos(1, 9)); key(Qt.Key.Key_C, CTRL)
 check("Ctrl+C still copies a checked row's text",
-      QApplication.clipboard().text() == "mlijeko" and lines() == START)
+      QApplication.clipboard().text().replace("\u00a0", " ") == "mlijeko" and lines() == START)
+setup(); note.toggle_lock()
+select(pos(1, 2), pos(1, 9)); QApplication.clipboard().setText("SENTINEL"); ctrl_x()
+check("locked (🔒) note: Ctrl+X on a checked row changes nothing",
+      lines() == START and QApplication.clipboard().text().replace("\u00a0", " ") == "SENTINEL")
+note.toggle_lock()
+check("(unlocked again)", not te.isReadOnly())
 
-# ── context menu: editing actions disabled on a checked row ───────────────────
+# ── context menu on a checked row: Paste disabled, Cut/Delete as the keys ───
 _menu_state = {}
 _orig_exec = QMenu.exec
 def _fake_exec(self, *a, **k):
@@ -211,14 +270,58 @@ def _fake_exec(self, *a, **k):
 QMenu.exec = _fake_exec
 setup(); select(pos(1, 2), pos(1, 9))
 QApplication.sendEvent(te.viewport(), QContextMenuEvent(QContextMenuEvent.Reason.Mouse, QPoint(5, 5), QPoint(5, 5)))
-check("context menu on a checked row: Cut disabled", _menu_state.get("edit-cut") is False)
+check("context menu on a checked row: Cut enabled", _menu_state.get("edit-cut") is True)
 check("context menu on a checked row: Paste disabled", _menu_state.get("edit-paste") is False)
-check("context menu on a checked row: Delete disabled", _menu_state.get("edit-delete") is False)
+check("context menu on a checked row: Delete enabled", _menu_state.get("edit-delete") is True)
 check("context menu on a checked row: Copy still enabled", _menu_state.get("edit-copy") is True)
 _menu_state.clear()
 setup(); select(pos(0, 2), pos(0, 6))
 QApplication.sendEvent(te.viewport(), QContextMenuEvent(QContextMenuEvent.Reason.Mouse, QPoint(5, 5), QPoint(5, 5)))
 check("context menu on an unchecked row: Cut enabled", _menu_state.get("edit-cut") is True)
+# ...and the menu's Cut does what Ctrl+X does (Qt's own one would cut the bare
+# selection, leaving a "☑ mi" stub)
+def _cut_exec(self, *a, **k):
+    for act in self.actions():
+        if act.objectName() == "edit-cut":
+            act.trigger()
+    return None
+QMenu.exec = _cut_exec
+QApplication.clipboard().setText("SENTINEL")
+setup(); select(pos(1, 2), pos(1, 9))
+QApplication.sendEvent(te.viewport(), QContextMenuEvent(QContextMenuEvent.Reason.Mouse, QPoint(5, 5), QPoint(5, 5)))
+check("context menu Cut on a checked row: row removed whole, on the clipboard",
+      lines() == [f"{E} prvi", f"{E} treci"] and QApplication.clipboard().text().replace("\u00a0", " ") == f"{D} mlijeko")
+QApplication.clipboard().setText("SENTINEL")
+setup(); select(pos(0, 2), pos(0, 6))
+QApplication.sendEvent(te.viewport(), QContextMenuEvent(QContextMenuEvent.Reason.Mouse, QPoint(5, 5), QPoint(5, 5)))
+check("context menu Cut on an unchecked row: Qt's normal cut",
+      lines()[0] == E + " " and QApplication.clipboard().text().replace("\u00a0", " ") == "prvi")
+# ...and its Delete does what the Delete key does (2026-11-25)
+def _del_exec(self, *a, **k):
+    for act in self.actions():
+        if act.objectName() == "edit-delete":
+            act.trigger()
+    return None
+for label, (a, b) in (("part of a checked row", ((1, 2), (1, 9))),
+                      ("from an unchecked row into a checked one", ((0, 3), (1, 5))),
+                      ("ending at a checked row's start", ((0, 0), (1, 0)))):
+    want, _ = removed_by(a, b, delete)
+    QMenu.exec = _del_exec
+    got, clip = removed_by(a, b, lambda: QApplication.sendEvent(
+        te.viewport(), QContextMenuEvent(QContextMenuEvent.Reason.Mouse, QPoint(5, 5), QPoint(5, 5))))
+    QMenu.exec = _orig_exec
+    check(f"context menu Delete on {label}: note as after the Delete key", got == want)
+    check(f"context menu Delete on {label}: clipboard untouched", clip == "SENTINEL")
+    if got != want:
+        print("      ", got, "vs", want)
+QMenu.exec = _del_exec
+setup(); select(pos(1, 2), pos(1, 9)); n_undo = doc.availableUndoSteps()
+QApplication.sendEvent(te.viewport(), QContextMenuEvent(QContextMenuEvent.Reason.Mouse, QPoint(5, 5), QPoint(5, 5)))
+te.undo()
+check("context menu Delete on a checked row: one Ctrl+Z brings it back", lines() == START)
+setup(); select(pos(0, 2), pos(0, 6))
+QApplication.sendEvent(te.viewport(), QContextMenuEvent(QContextMenuEvent.Reason.Mouse, QPoint(5, 5), QPoint(5, 5)))
+check("context menu Delete on an unchecked row: Qt's normal delete", lines()[0] == E + " ")
 QMenu.exec = _orig_exec
 
 # ── drop into a checked row ───────────────────────────────────────────────────

@@ -43,5 +43,22 @@ check("triggering it switches light -> dark", app._theme == "dark")
 act.trigger()
 check("triggering again switches dark -> light", app._theme == "light")
 
+# Auto mode: the Qt menu must go through _toggle_theme like the Ayatana menu —
+# a temporary override, the mode stays 'auto' (review 2026-11 K-96).
+import json
+from datetime import datetime, timedelta
+from sticky_notes.config import SETTINGS_FILE
+_now = datetime.now()
+app._theme_dark_start = (_now - timedelta(hours=1)).strftime("%H:%M")
+app._theme_dark_end   = (_now + timedelta(hours=2)).strftime("%H:%M")
+app._set_theme_mode("auto")
+check("auto start: effective dark", app._theme == "dark")
+act.trigger()
+check("auto: Qt menu flips effective theme to light", app._theme == "light")
+check("auto: mode STAYS auto", app._theme_mode == "auto")
+check("auto: override set", app._theme_override == "light")
+check("auto: disk STAYS 'auto'",
+      json.load(open(SETTINGS_FILE, encoding="utf-8")).get("theme") == "auto")
+
 print(f"\n{len(fails)} FAIL" if fails else "\nALL PASS")
 sys.exit(1 if fails else 0)

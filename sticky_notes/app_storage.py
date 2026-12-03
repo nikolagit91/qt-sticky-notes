@@ -15,7 +15,7 @@ import datetime
 from PyQt6.QtWidgets import QFileDialog, QMessageBox
 
 from .config import DATA_DIR, DATA_FILE, TRASH_FILE, ARCHIVE_FILE, ACTIVE_LIMIT
-from .i18n import tr
+from .i18n import tr, translate_yes_no
 from .note import StickyNote
 
 BACKUP_DIR = os.path.join(DATA_DIR, "backups")
@@ -60,6 +60,10 @@ class StorageMixin:
                     print(f"[save] skipping unserializable note {nid}: {err}")
                     if nid in previous:
                         data.append(previous[nid])
+            # Records the loader could not turn into a note go back verbatim:
+            # dropping them here deleted them from disk — and, via the daily
+            # refresh below, from the newest backup too (review K-99).
+            data.extend(getattr(self, "_unloaded_notes", []))
             tmp  = DATA_FILE + ".tmp"
             with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(data, f, indent=2, ensure_ascii=False)
@@ -72,8 +76,8 @@ class StorageMixin:
         """Shared writer for every export action: pick a path, dump the given
         note dicts as JSON (re-importable via Import), report the outcome."""
         path, _ = QFileDialog.getSaveFileName(
-            parent, "Export Notes", os.path.join(os.path.expanduser("~"), default_name),
-            "JSON Files (*.json)"
+            parent, tr("Export Notes"), os.path.join(os.path.expanduser("~"), default_name),
+            tr("JSON Files (*.json)")
         )
         self._trim_memory()   # return file dialog memory to OS
         if not path:
@@ -82,7 +86,7 @@ class StorageMixin:
             with open(path, "w", encoding="utf-8") as f:
                 json.dump(note_dicts, f, indent=2, ensure_ascii=False)
             QMessageBox.information(parent, tr("Export Complete"),
-                tr("Exported {} note(s) to:\n{}").format(len(note_dicts), path))
+                tr("Notes exported: {}\nSaved to:\n{}").format(len(note_dicts), path))
         except Exception as e:
             QMessageBox.warning(parent, tr("Export Failed"), str(e))
 
@@ -109,8 +113,8 @@ class StorageMixin:
 
     def _import_notes(self, parent):
         path, _ = QFileDialog.getOpenFileName(
-            parent, "Import Notes", os.path.expanduser("~"),
-            "JSON Files (*.json)"
+            parent, tr("Import Notes"), os.path.expanduser("~"),
+            tr("JSON Files (*.json)")
         )
         self._trim_memory()   # return file dialog memory to OS
         if not path:
@@ -145,12 +149,13 @@ class StorageMixin:
             msg.setWindowTitle(tr("Import — Limit Reached"))
             msg.setIcon(QMessageBox.Icon.Warning)
             msg.setText(
-                tr("You have {} active note(s). The export file contains {} note(s).\n\nYou can import at most {} note(s).\n\nImport the first {} and skip the rest?").format(
-                    current, incoming, capacity, capacity)
+                tr("Active notes: {}. Notes in the export file: {}.\n\nOnly {} more can be imported. Import those and skip the rest?").format(
+                    current, incoming, capacity)
             )
             msg.setStandardButtons(
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
             msg.setDefaultButton(QMessageBox.StandardButton.No)
+            translate_yes_no(msg)
             choice = msg.exec()
             msg.deleteLater()
             if choice != QMessageBox.StandardButton.Yes:
@@ -176,6 +181,7 @@ class StorageMixin:
                     item["geometry"] = [max(x, screen.left()), max(y, screen.top()), w, h]
                 offset += 24
                 note = StickyNote(self, item.get("id"), item)
+                self._drop_stale_reminder(note)   # same rule as Archive/Trash (K-94)
                 self.notes[note.note_id] = note
                 note._hidden = False    # imported notes are shown (ignore a saved hidden flag)
                 note.show()
@@ -186,7 +192,7 @@ class StorageMixin:
         self.save_notes()
         self._refresh_manager()
         QMessageBox.information(parent, tr("Import Complete"),
-            tr("Imported {} note(s) successfully.").format(imported))
+            tr("Notes imported: {}").format(imported))
 
     def _force_backup(self):
         """Create a NEW backup generation now — used by the interval timer and
@@ -248,12 +254,25 @@ class StorageMixin:
         """Put data file `src` into backup file `dst`. If `src` doesn't exist,
         write an empty list instead — so every generation always contains all
         three members (notes + archived + closed) and a restore is a complete
-        point-in-time."""
-        if os.path.exists(src):
-            shutil.copy2(src, dst)
-        else:
-            with open(dst, "w", encoding="utf-8") as f:
-                f.write("[]")
+        point-in-time.
+
+        Written via `.tmp` + os.replace like every other data file: the daily
+        refresh overwrites the NEWEST generation in place, so a crash mid-copy
+        used to leave exactly the most useful backup damaged (review K-98)."""
+        tmp = dst + ".tmp"
+        try:
+            if os.path.exists(src):
+                shutil.copy2(src, tmp)
+            else:
+                with open(tmp, "w", encoding="utf-8") as f:
+                    f.write("[]")
+            os.replace(tmp, dst)
+        except Exception:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            raise
 
     def _new_backup_generation(self, tag=None):
         """Snapshot all three data files into BACKUP_DIR under a fresh date-time
@@ -337,6 +356,17 @@ class StorageMixin:
         except Exception as e:
             print(f"[backup] restore read error: {e}")
             return False
+        # Check every member BEFORE touching the live files. Writing a damaged
+        # one let the load cascade silently pick a DIFFERENT generation while
+        # the user was told the chosen one was restored (review K-98).
+        for prefix, raw in payload.items():
+            try:
+                ok = isinstance(json.loads(raw.decode("utf-8")), list)
+            except Exception:
+                ok = False
+            if not ok:
+                print(f"[backup] restore refused: {prefix} member of {tag} is unreadable")
+                return False
         try:
             for prefix, dst in _BACKUP_MEMBERS:
                 if prefix not in payload:
@@ -349,6 +379,16 @@ class StorageMixin:
             print(f"[backup] restore write error: {e}")
             return False
         self._reload_all_from_disk()
+        # A backup can hold a reminder that has fired since it was taken; drop
+        # past ones like Archive/Trash do, so it doesn't fire again (K-94,
+        # user 2026-12-01). Startup loading is untouched: reminders missed
+        # while the app was closed still fire once, by design.
+        for n in list(self.notes.values()):
+            self._drop_stale_reminder(n)
+        # Loading may have queued a message (a note it could not open, K-99);
+        # outside startup nothing else would ever show it.
+        if self._storage_alerts:
+            self._report_storage_alerts()
         return True
 
     def _reload_all_from_disk(self):
@@ -425,6 +465,9 @@ class StorageMixin:
     def _load_notes(self):
         data, ok = self._read_json_list(DATA_FILE, "notes")
         self._notes_load_failed = not ok
+        # A record that can't become a note is skipped, but kept as-is so
+        # _do_save writes it back instead of silently deleting it (K-99).
+        self._unloaded_notes = []
         for nd in data:
             if not isinstance(nd, dict):
                 print("[load] skipping malformed note entry (not an object)")
@@ -436,6 +479,11 @@ class StorageMixin:
                     note.show()
             except Exception as e:
                 print(f"[load] skipping unreadable note: {e}")
+                self._unloaded_notes.append(nd)
+        if self._unloaded_notes:
+            self._storage_alerts.append(tr(
+                'Notes in "{name}" that could not be opened: {count}. They were kept in the file unchanged, so nothing was lost.'
+            ).format(count=len(self._unloaded_notes), name=os.path.basename(DATA_FILE)))
 
     def _save_trash_notes(self):
         try:

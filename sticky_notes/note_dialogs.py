@@ -9,13 +9,14 @@ import datetime
 
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QGridLayout, QWidget,
-    QLabel, QLineEdit, QDateTimeEdit, QPushButton, QFontDialog,
+    QLabel, QLineEdit, QPushButton, QFontDialog,
     QSpinBox, QFrame, QColorDialog, QDateEdit, QTimeEdit,
 )
 from PyQt6.QtCore import Qt, QDateTime, QDate, QTime
-from PyQt6.QtGui import QFont, QTextCharFormat, QTextCursor, QColor
+from PyQt6.QtGui import QFont, QTextCharFormat, QColor
 
-from .i18n import tr
+from .config import FONT_SIZE_MIN, FONT_SIZE_MAX
+from .i18n import tr, format_datetime, date_time_formats
 from .theme import (
     UI, _btn_primary, _btn_secondary, note_ink, text_palette,
 )
@@ -99,15 +100,12 @@ class NoteDialogsMixin:
         v.setContentsMargins(16, 14, 16, 14)
         v.setSpacing(8)
 
-        now = datetime.datetime.now()
-
         def set_to(dt):
             self.set_reminder(dt.timestamp())
             dlg.accept()
 
         if self._reminder is not None:
-            cur = datetime.datetime.fromtimestamp(self._reminder)
-            lbl = QLabel(tr("Current: ") + cur.strftime("%a %b %d, %H:%M"))
+            lbl = QLabel(tr("Current: ") + format_datetime(self._reminder))
             lbl.setStyleSheet(UI.VALUE_STYLE)
             v.addWidget(lbl)
 
@@ -118,18 +116,21 @@ class NoteDialogsMixin:
         grid = QGridLayout()
         grid.setSpacing(6)
 
-        def quick(label, dt, r, c):
+        # The dialog is modeless and may sit open for a while: "In 30 min" is
+        # measured from the CLICK, not from when the dialog opened (that set
+        # reminders in the past — review 2026-11 K-93).
+        def quick(label, delta, r, c):
             b = QPushButton(label)
             b.setStyleSheet(_btn_secondary())
-            b.clicked.connect(lambda: set_to(dt))
+            b.clicked.connect(lambda: set_to(datetime.datetime.now() + delta))
             grid.addWidget(b, r, c)
 
-        quick(tr("In 10 min"), now + datetime.timedelta(minutes=10), 0, 0)
-        quick(tr("In 30 min"), now + datetime.timedelta(minutes=30), 0, 1)
-        quick(tr("In 1 hour"),  now + datetime.timedelta(hours=1),   1, 0)
-        quick(tr("In 3 hours"), now + datetime.timedelta(hours=3),   1, 1)
-        quick(tr("In 8 hours"), now + datetime.timedelta(hours=8),   2, 0)
-        quick(tr("In 24 hours"), now + datetime.timedelta(hours=24), 2, 1)
+        quick(tr("In 10 min"), datetime.timedelta(minutes=10), 0, 0)
+        quick(tr("In 30 min"), datetime.timedelta(minutes=30), 0, 1)
+        quick(tr("In 1 hour"),  datetime.timedelta(hours=1),   1, 0)
+        quick(tr("In 3 hours"), datetime.timedelta(hours=3),   1, 1)
+        quick(tr("In 8 hours"), datetime.timedelta(hours=8),   2, 0)
+        quick(tr("In 24 hours"), datetime.timedelta(hours=24), 2, 1)
         v.addLayout(grid)
 
         v.addSpacing(4)
@@ -172,7 +173,8 @@ class NoteDialogsMixin:
         date_row.addWidget(_d_lbl)
         date_edit = QDateEdit(now_dt.date())
         date_edit.setCalendarPopup(True)
-        date_edit.setDisplayFormat("dd.MM.yyyy")
+        date_fmt, time_fmt = date_time_formats()   # as the "Current:" line (K-109)
+        date_edit.setDisplayFormat(date_fmt)
         date_edit.setMinimumDate(now_dt.date())
         date_edit.setStyleSheet(_dt_style)
         date_row.addWidget(date_edit)
@@ -184,13 +186,16 @@ class NoteDialogsMixin:
         _t_lbl.setStyleSheet(UI.LABEL_STYLE)
         time_row.addWidget(_t_lbl)
         time_edit = QTimeEdit(cur_min)
-        time_edit.setDisplayFormat("HH:mm")
+        time_edit.setDisplayFormat(time_fmt)
         time_edit.setStyleSheet(_dt_style)
         time_row.addWidget(time_edit)
         time_row.addStretch()
         v.addLayout(time_row)
 
         def _clamp_time_min():
+            # Re-read "today" each time: the limits set at opening go stale
+            # while the dialog stays open (past midnight, or past the minute).
+            date_edit.setMinimumDate(QDate.currentDate())
             # Only today constrains the time; future dates allow any time.
             if date_edit.date() == QDate.currentDate():
                 tn = QTime.currentTime()
@@ -204,9 +209,20 @@ class NoteDialogsMixin:
         set_btn.setStyleSheet(_btn_primary())
 
         def _set_specific():
-            set_to(QDateTime(date_edit.date(), time_edit.time()).toPyDateTime())
+            chosen = QDateTime(date_edit.date(), time_edit.time()).toPyDateTime()
+            if chosen < datetime.datetime.now().replace(second=0, microsecond=0):
+                # Already past (the dialog sat open): don't set a reminder that
+                # fires at once — move the fields up to now and let the user
+                # confirm (K-93). The current minute itself is still accepted.
+                _clamp_time_min()
+                return
+            set_to(chosen)
 
         set_btn.clicked.connect(_set_specific)
+        # Enter in the date/time fields = Set. With no explicit default Qt
+        # pressed the first quick button instead — "In 10 min" — and silently
+        # replaced the typed time (review 2026-11 K-84).
+        set_btn.setDefault(True)
         v.addWidget(set_btn)
 
         if self._reminder is not None:
@@ -278,16 +294,42 @@ class NoteDialogsMixin:
             QFontDialog.FontDialogOption.DontUseNativeDialog
         )
         if ok:
-            self._apply_font_family(font.family())
-            if font.pointSize() > 0:
-                self._font_size = max(8, min(72, font.pointSize()))
-                self.font_size_label.setText(str(self._font_size))
-                self.text_edit.setFocus()
-                cursor = self.text_edit.textCursor()
-                fmt = QTextCharFormat()
-                fmt.setFontPointSize(self._font_size)
-                cursor.mergeCharFormat(fmt)
-                self.text_edit.setTextCursor(cursor)
+            # Family + size as ONE formatting action: one undo step, and checked
+            # rows keep their done look (the size used to be merged outside the
+            # guard, in a second undo step — review 2026-11 K-2). Grouped only
+            # with a selection: without one only the typing format changes —
+            # nothing to group, and an edit block would emit a spurious change.
+            te = self.text_edit
+            group = te.textCursor() if te.textCursor().hasSelection() else None
+            if group is None and font.pointSize() > 0:
+                # An EMPTY list item: its marker / box follows the size and font
+                # about to be typed, as from the size popup (K-14) — the dialog
+                # skipped that rule (review 2026-11 K-29). Both in one write, so
+                # _apply_font_family below finds the font already there.
+                size = max(FONT_SIZE_MIN, min(FONT_SIZE_MAX, font.pointSize()))
+                block = te.textCursor().block()
+                te.style_empty_check_item(block, size=size, family=font.family())
+                self._size_empty_item_marker(block, size)
+            if group is not None:
+                group.beginEditBlock()
+            with te.done_look_kept():
+                self._apply_font_family(font.family())
+                if font.pointSize() > 0:
+                    self._font_size = max(FONT_SIZE_MIN, min(FONT_SIZE_MAX, font.pointSize()))
+                    self.font_size_label.setText(str(self._font_size))
+                    te.setFocus()
+                    cursor = te.textCursor()
+                    fmt = QTextCharFormat()
+                    fmt.setFontPointSize(self._font_size)
+                    cursor.mergeCharFormat(fmt)
+                    te.setTextCursor(cursor)
+            if group is not None:
+                group.endEditBlock()
+            # Same re-sync as _keeps_done_look: the toolbar was read before the
+            # done look was put back.
+            cur = te.textCursor()
+            if cur.hasSelection() and te.touches_locked_check(cur):
+                self._update_toolbar_state()
 
     def _open_text_color_picker(self):
         dlg = QDialog(self, Qt.WindowType.Popup)
@@ -382,8 +424,11 @@ class NoteDialogsMixin:
 
     def _open_bullet_picker(self):
         """Popup to choose a list style, or remove the list if already in one."""
-        cursor = self.text_edit.textCursor()
-        in_list = bool(cursor.currentList())
+        # Both judged over the whole selection (review 2026-11 K-41): "Remove
+        # list" whenever a selected line is an item, the styles only where they
+        # may act (K-37) — never a picker that offers nothing that works.
+        in_list = self.text_edit.bullet_removable()
+        styles_ok = self.text_edit.list_allowed()
 
         dlg = QDialog(self, Qt.WindowType.Popup)
         dlg.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
@@ -403,16 +448,17 @@ class NoteDialogsMixin:
         inner.setContentsMargins(5, 5, 5, 5)
         inner.setSpacing(1)
 
-        for label, style in self.BULLET_STYLES:
+        for label, style in (self._bullet_styles() if styles_ok else ()):
             b = QPushButton(label)
             b.clicked.connect(lambda _, s=style: (dlg.accept(), self._fmt_bullet(s)))
             inner.addWidget(b)
 
         if in_list:
-            sep = QWidget()
-            sep.setFixedHeight(1)
-            sep.setStyleSheet(f"background-color: {UI.BORDER};")
-            inner.addWidget(sep)
+            if styles_ok:
+                sep = QWidget()
+                sep.setFixedHeight(1)
+                sep.setStyleSheet(f"background-color: {UI.BORDER};")
+                inner.addWidget(sep)
             remove_btn = QPushButton(tr("✕  Remove list"))
             remove_btn.clicked.connect(lambda: (dlg.accept(), self._fmt_bullet(None)))
             inner.addWidget(remove_btn)
@@ -463,8 +509,8 @@ class NoteDialogsMixin:
         inner.setSpacing(6)
 
         spin = QSpinBox()
-        spin.setRange(8, 96)
-        spin.setValue(self._font_size)
+        spin.setRange(FONT_SIZE_MIN, FONT_SIZE_MAX)
+        spin.setValue(int(self.font_size_label.text()))   # what the box shows, not the last pick
         inner.addWidget(spin)
 
         apply_btn = QPushButton(tr("Set"))
@@ -598,7 +644,7 @@ class NoteDialogsMixin:
         def open_color_picker():
             initial = QColor(hex_input.text() if QColor(hex_input.text()).isValid() else self.color)
             chosen = QColorDialog.getColor(
-                initial, dlg, "Pick a Colour",
+                initial, dlg, tr("Pick a Colour"),
                 QColorDialog.ColorDialogOption.DontUseNativeDialog
             )
             if chosen.isValid():
@@ -662,6 +708,12 @@ class NoteDialogsMixin:
         if y + dlg.height() > screen.bottom():
             y = pos.y() - dlg.height() - self.btn_menu.height()
         dlg.move(x, y)
+        # Enter belongs to the hex field alone (returnPressed → apply_hex). With
+        # auto-default buttons Qt also pressed the first swatch, so a typo + Enter
+        # turned the note yellow instead of showing the red border (review
+        # 2026-11 K-85).
+        for b in dlg.findChildren(QPushButton):
+            b.setAutoDefault(False)
         dlg.exec()
         dlg.deleteLater()
 

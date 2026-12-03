@@ -9,6 +9,11 @@ Note: this does NOT need a display. _libx11() only loads the library + declares
 signatures; it does not open a display. So it runs the same headless as on X11.
 """
 import sys, os
+# Off X11, like every other test. With the session's DISPLAY the helpers below
+# talked to the REAL X server about a made-up window 123 → BadWindow, and Xlib's
+# default error handler ended the process before the last five checks ran
+# (review 2026-11 K-114; run_all.sh used to excuse it as an "environment" fail).
+os.environ.pop("DISPLAY", None); os.environ.pop("WAYLAND_DISPLAY", None)
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 fails = []

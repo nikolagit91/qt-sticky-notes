@@ -37,18 +37,75 @@ def get_language() -> str:
     return _current
 
 
-def language_name(code: str) -> str:
-    for c, name in LANGUAGES:
-        if c == code:
-            return name
-    return code
-
-
 def tr(text: str) -> str:
     """Translate an English source string into the active language."""
     if _current == "en":
         return text
     return _TRANSLATIONS.get(_current, {}).get(text, text)
+
+
+# App language code -> the name of Qt's own translation file, where they differ.
+_QT_NAMES = {"pt": "pt_BR", "zh": "zh_CN"}
+
+
+def apply_to_qt(app) -> None:
+    """Give Qt's own texts the app language — the standard right-click menu
+    (Undo/Cut/Copy/Paste…), a message box's OK, the colour and font pickers.
+    Qt ships those translations (qtbase_<lang>.qm), but only uses one that the
+    app installs; none was, so they stayed English (review K-108). Call once,
+    after set_language(), before any widget exists. A missing file keeps
+    English.
+
+    Also makes the app language Qt's default locale: the reminder calendar
+    took month/day names and the first weekday from the SYSTEM locale, so a
+    German UI on a Croatian system read "prosinac · pon" (review K-110)."""
+    from PyQt6.QtCore import QTranslator, QLibraryInfo, QLocale   # lazy: keep this module Qt-free to import
+    name = _QT_NAMES.get(_current, _current)
+    QLocale.setDefault(QLocale(name))
+    if _current == "en":
+        return
+    translator = QTranslator(app)   # parented, so it lives as long as the app
+    if translator.load("qtbase_" + name,
+                       QLibraryInfo.path(QLibraryInfo.LibraryPath.TranslationsPath)):
+        app.installTranslator(translator)
+
+
+def translate_yes_no(box) -> None:
+    """Label a QMessageBox's standard Yes/No buttons in the app language. Their
+    default labels come from Qt's own translations, which the app doesn't load,
+    so a Croatian question got English "Yes"/"No" buttons (review O-19)."""
+    from PyQt6.QtWidgets import QMessageBox   # lazy: keep this module Qt-free to import
+    for which, text in ((QMessageBox.StandardButton.Yes, tr("Yes")),
+                        (QMessageBox.StandardButton.No, tr("No"))):
+        button = box.button(which)
+        if button is not None:
+            button.setText(text)
+
+
+def date_time_formats() -> tuple:
+    """The active UI language's short numeric (date, time) patterns — e.g. en
+    ("M/d/yyyy", "h:mm AP"), de ("dd.MM.yyyy", "HH:mm"). One source for the
+    reminder dialog's editable fields AND every place a reminder is shown, so
+    the two can't disagree (review K-109: "Current: 12/3/26 8:09 PM" sat above
+    a "02.12.2026" field). Year always four digits: in an editable field a
+    two-digit year would leave Qt to guess the century."""
+    from PyQt6.QtCore import QLocale   # lazy: keep this module Qt-free to import
+    loc = QLocale(_QT_NAMES.get(_current, _current))
+    date = loc.dateFormat(QLocale.FormatType.ShortFormat)
+    if "yyyy" not in date:
+        date = date.replace("yy", "yyyy")
+    return date, loc.timeFormat(QLocale.FormatType.ShortFormat)
+
+
+def format_datetime(timestamp: float) -> str:
+    """A moment (epoch seconds) in the ACTIVE UI language's short numeric date
+    and time (date_time_formats) — e.g. de "03.12.2026 14:10", en "12/3/2026
+    2:10 PM". strftime("%a %b") took day/month names from the system's LC_TIME
+    instead, so a German UI on a Croatian system read "čet pro 03" (review O-18)."""
+    from PyQt6.QtCore import QLocale, QDateTime   # lazy: keep this module Qt-free to import
+    date, time = date_time_formats()
+    return QLocale(_QT_NAMES.get(_current, _current)).toString(
+        QDateTime.fromSecsSinceEpoch(int(timestamp)), date + " " + time)
 
 
 # ---------------------------------------------------------------------------
@@ -65,6 +122,10 @@ _TRANSLATIONS = {
         # ---- generic actions / buttons ----
         "OK": "OK",
         "Cancel": "Abbrechen",
+
+        # ---- Yes/No on confirmation boxes — Qt's own labels aren't translated (review O-19) ----
+        "Yes": "Ja",
+        "No": "Nein",
         "Save": "Speichern",
         "Close": "Schließen",
         "Apply": "Übernehmen",
@@ -72,7 +133,6 @@ _TRANSLATIONS = {
         "Set": "Festlegen",
         "Refresh": "Aktualisieren",
         "Copy": "Kopieren",
-        "Copied": "Kopiert",
 
         # ---- tray menu ----
         "New Note": "Neue Notiz",
@@ -91,6 +151,13 @@ _TRANSLATIONS = {
         "Toggle Toolbar": "Symbolleiste ein-/ausblenden",
         "Lock / Unlock": "Sperren / Entsperren",
         "Hide Note": "Notiz ausblenden",
+
+        # ---- texts that had no tr() (review O-8, O-17) ----
+        "Show Note": "Notiz anzeigen",
+        "Pick a Colour": "Farbe wählen",
+        "Export Notes": "Notizen exportieren",
+        "Import Notes": "Notizen importieren",
+        "JSON Files (*.json)": "JSON-Dateien (*.json)",
         "Always on Top": "Immer im Vordergrund",
         "Favorite": "Favorit",
         "Add to Favorites": "Zu Favoriten hinzufügen",
@@ -100,7 +167,6 @@ _TRANSLATIONS = {
         "Underline (Ctrl+U)": "Unterstrichen (Strg+U)",
         "Strikethrough (Ctrl+S)": "Durchgestrichen (Strg+S)",
         "Bullet list": "Aufzählungsliste",
-        "Checklist": "Checkliste",
         "Checklist — Tab to indent, drag a box or Alt+↑/↓ to reorder":
             "Checkliste — Tab zum Einrücken, Kästchen ziehen oder Alt+↑/↓ zum Umsortieren",
         "Checklist progress (done / total)": "Checklisten-Fortschritt (erledigt / gesamt)",
@@ -145,12 +211,9 @@ _TRANSLATIONS = {
         "Reminder: {} — change…": "Erinnerung: {} — ändern…",
         "Current: ": "Aktuell: ",
         "Quick options:": "Schnelloptionen:",
-        "Or a specific time:": "Oder eine bestimmte Uhrzeit:",
         "Or a specific date and time:": "Oder ein bestimmtes Datum und Uhrzeit:",
         "Date": "Datum",
         "Time": "Uhrzeit",
-        "In 1 min": "In 1 Min.",
-        "In 5 min": "In 5 Min.",
         "In 10 min": "In 10 Min.",
         "In 30 min": "In 30 Min.",
         "In 1 hour": "In 1 Stunde",
@@ -178,17 +241,27 @@ _TRANSLATIONS = {
         "Search Notes…": "Notizen durchsuchen…",
         "No matching notes": "Keine passenden Notizen",
         "Global shortcut for searching notes": "Globale Tastenkombination zum Durchsuchen von Notizen",
-        "Scroll on tray icon to raise/lower notes": "Scrollen auf dem Tray-Symbol hebt/senkt Notizen",
-        "Scroll up = bring visible notes to front; scroll down = send them behind other windows. Pinned notes are left alone.":
-            "Hochscrollen = sichtbare Notizen nach vorne holen; runterscrollen = hinter andere Fenster schicken. Angepinnte Notizen bleiben unberührt.",
         "Press {} anywhere to open the search palette. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.":
             "Drücke {} an beliebiger Stelle, um die Suche zu öffnen. Änderbar unter GNOME-Einstellungen → Tastatur → Eigene Tastenkombinationen.",
         "Registers a GNOME shortcut ({}) to open a search box for finding a note from anywhere.":
             "Registriert eine GNOME-Tastenkombination ({}), um von überall aus ein Suchfeld für Notizen zu öffnen.",
         "Restore": "Wiederherstellen",
+
+        # ---- counts as 'label: number' — no plural agreement needed (review K-107) ----
+        "Active: {} · Archived: {} · Trash: {}": "Aktiv: {} · Archiviert: {} · Papierkorb: {}",
+        "Matches: {}": "Treffer: {}",
+        "Notes exported: {}\nSaved to:\n{}": "Exportierte Notizen: {}\nGespeichert unter:\n{}",
+        "Notes imported: {}": "Importierte Notizen: {}",
+        "Restored: {}. Not restored: {} — the active limit ({}) was reached.": "Wiederhergestellt: {}. Nicht wiederhergestellt: {} — das Limit aktiver Notizen ({}) ist erreicht.",
+        "Permanently delete all notes in Trash ({})?\nThis cannot be undone.": "Alle Notizen im Papierkorb ({}) endgültig löschen?\nDies kann nicht rückgängig gemacht werden.",
+        "Active notes: {}. Notes in the export file: {}.\n\nOnly {} more can be imported. Import those and skip the rest?": "Aktive Notizen: {}. Notizen in der Exportdatei: {}.\n\nEs können nur noch {} importiert werden. Diese importieren und den Rest überspringen?",
+        "Notes in \"{name}\" that could not be opened: {count}. They were kept in the file unchanged, so nothing was lost.": "Notizen in „{name}”, die nicht geöffnet werden konnten: {count}. Sie wurden unverändert in der Datei belassen, es ging nichts verloren.",
         "Delete permanently": "Endgültig löschen",
         "Active": "Aktiv",
         "Archive": "Archiv",
+
+        # ---- archive ACTION (verb) — 'Archive' above is the Manager tab noun (review K-104) ----
+        "Archive Note": "Notiz archivieren",
         "Trash": "Papierkorb",
         "Active ({})": "Aktiv ({})",
         "Active ({}/{})": "Aktiv ({}/{})",
@@ -196,9 +269,6 @@ _TRANSLATIONS = {
         "Archive ({}/{})": "Archiv ({}/{})",
         "Trash ({})": "Papierkorb ({})",
         "Trash ({}/{})": "Papierkorb ({}/{})",
-        "{} matches": "{} Treffer",
-        "{} active · {} in trash": "{} aktiv · {} im Papierkorb",
-        "{} active · {} archived · {} in trash": "{} aktiv · {} archiviert · {} im Papierkorb",
         "Archive Full": "Archiv voll",
         "Active Full": "Aktiv voll",
         "Partly Restored": "Teilweise wiederhergestellt",
@@ -208,10 +278,6 @@ _TRANSLATIONS = {
             "Du hast bereits {} aktive Notizen — das Maximum.\nArchiviere oder lösche zuerst eine.",
         "You already have {} active notes — the maximum.":
             "Du hast bereits {} aktive Notizen — das Maximum.",
-        "Restored {} note(s). {} could not be restored — the active limit ({}) was reached.":
-            "{} Notiz(en) wiederhergestellt. {} konnten nicht wiederhergestellt werden — das Aktiv-Limit ({}) wurde erreicht.",
-        "Permanently delete all {} note(s) in Trash?\nThis cannot be undone.":
-            "Alle {} Notiz(en) im Papierkorb endgültig löschen?\nDies kann nicht rückgängig gemacht werden.",
 
         # ---- settings dialog ----
         "Start automatically on login": "Automatisch bei der Anmeldung starten",
@@ -231,8 +297,6 @@ _TRANSLATIONS = {
         "Registers a GNOME shortcut ({}) to create a note pre-filled with the clipboard contents.":
             "Registriert eine GNOME-Tastenkombination ({}) für eine Notiz, die mit dem Inhalt der Zwischenablage vorausgefüllt ist.",
         "UI Scale": "Oberflächenskalierung",
-        "Scales UI text and note content (100%–200%)":
-            "Skaliert den Oberflächentext und den Notizinhalt (100%–200%)",
         "Scales the whole interface, text and icons (100%–200%).":
             "Skaliert die gesamte Oberfläche, Text und Symbole (100%–200%).",
         "Restart Sticky Notes to apply the new scale.":
@@ -241,7 +305,6 @@ _TRANSLATIONS = {
         "Default font size": "Standardschriftgröße",
         "Choose Font": "Schriftart wählen",
         "Search fonts…": "Schriftarten durchsuchen…",
-        "Apply Font to New Notes": "Schrift auf neue Notizen anwenden",
         "Apply to New Notes": "Auf neue Notizen anwenden",
         "Note": "Notiz",
         "Default size for new notes": "Standardgröße für neue Notizen",
@@ -259,22 +322,19 @@ _TRANSLATIONS = {
         "8 hours": "8 Stunden",
         "12 hours": "12 Stunden",
         "24 hours": "24 Stunden",
+        "Disabled": "Deaktiviert",  # backup interval off (K-116)
         "Backup Now": "Jetzt sichern",
         "Last backup: {}": "Letzte Sicherung: {}",
         "No backup yet": "Noch keine Sicherung",
         "Restore from Backup": "Aus Sicherung wiederherstellen",
         "Notes recovery": "Notizwiederherstellung",
         "Some data files could not be read.": "Einige Datendateien konnten nicht gelesen werden.",
-        '"{name}" could not be read and was restored from its backup.':
-            '„{name}” konnte nicht gelesen werden und wurde aus der Sicherung wiederhergestellt.',
         '"{name}" could not be read and no valid backup was found.':
             '„{name}” konnte nicht gelesen werden und es wurde keine gültige Sicherung gefunden.',
         'The damaged file was kept as "{kept}".':
             'Die beschädigte Datei wurde als „{kept}” aufbewahrt.',
         'The damaged file was kept as "{kept}" so no data was overwritten.':
             'Die beschädigte Datei wurde als „{kept}” aufbewahrt, damit keine Daten überschrieben wurden.',
-        "Restore notes from backup dated:\n{}\n\n⚠  Current notes will be replaced!":
-            "Notizen aus der Sicherung vom:\n{}\n\n⚠  wiederherstellen? Aktuelle Notizen werden ersetzt!",
         "EXPORT / IMPORT": "EXPORT / IMPORT",
         "Export to JSON…": "Als JSON exportieren…",
         "Import from JSON…": "Aus JSON importieren…",
@@ -284,7 +344,6 @@ _TRANSLATIONS = {
         "General": "Allgemein",
         "Backup": "Sicherung",
         # snapping
-        "Snapping": "Einrasten",
         "Snapping && Tray": "Einrasten && Tray",
         "Tray": "Tray",
         "Snap to grid": "Am Raster einrasten",
@@ -308,19 +367,11 @@ _TRANSLATIONS = {
         "Limit Reached": "Limit erreicht",
         "Maximum of {} active notes reached.\nArchive or move some notes to Trash before creating new ones.":
             "Maximum von {} aktiven Notizen erreicht.\nArchiviere oder verschiebe einige Notizen in den Papierkorb, bevor du neue erstellst.",
-        "Maximum of 20 active notes reached.\nMove some notes to Trash before creating new ones.":
-            "Maximum von 20 aktiven Notizen erreicht.\nVerschiebe einige Notizen in den Papierkorb, bevor du neue erstellst.",
         "Export Complete": "Export abgeschlossen",
         "Export All": "Alle exportieren",
         "Export": "Exportieren",
         "There are no archived notes to export.": "Es gibt keine archivierten Notizen zum Exportieren.",
         "Export all archived notes to a JSON file.": "Exportiert alle archivierten Notizen in eine JSON-Datei.",
-        "Backup saves local “.bak” copies of ALL your notes (active, archived "
-        "and trash), kept next to your data on this computer. Restore brings all "
-        "three back.":
-            "Die Sicherung speichert lokale „.bak”-Kopien ALLER deiner Notizen (aktiv, "
-            "archiviert und Papierkorb) neben deinen Daten auf diesem Computer. Die "
-            "Wiederherstellung bringt alle drei zurück.",
         "Export writes a portable JSON file of your ACTIVE notes (to move to "
         "another computer or re-import). Import always brings notes in as active. "
         "To export archived notes, use “Export All” in the Manager's Archive tab.":
@@ -331,15 +382,9 @@ _TRANSLATIONS = {
         "Import Complete": "Import abgeschlossen",
         "Import Failed": "Import fehlgeschlagen",
         "Import — Limit Reached": "Import — Limit erreicht",
-        "You have {} active note(s). The export file contains {} note(s).\n\nYou can import at most {} note(s).\n\nImport the first {} and skip the rest?":
-            "Du hast {} aktive Notiz(en). Die Exportdatei enthält {} Notiz(en).\n\nDu kannst höchstens {} Notiz(en) importieren.\n\nDie ersten {} importieren und den Rest überspringen?",
-        "Exported {} note(s) to:\n{}": "{} Notiz(en) exportiert nach:\n{}",
-        "Imported {} note(s) successfully.": "{} Notiz(en) erfolgreich importiert.",
         "Could not read export file:\n{}": "Exportdatei konnte nicht gelesen werden:\n{}",
         "You already have {} active notes — the maximum.\nMove some notes to Trash before importing.":
             "Du hast bereits {} aktive Notizen — das Maximum.\nVerschiebe einige Notizen in den Papierkorb, bevor du importierst.",
-        "You already have 20 active notes — the maximum.\nMove some notes to Trash before importing.":
-            "Du hast bereits 20 aktive Notizen — das Maximum.\nVerschiebe einige Notizen in den Papierkorb, bevor du importierst.",
 
         # ---- notifications ----
         "Sticky Notes — Reminder": "Sticky Notes — Erinnerung",
@@ -436,6 +481,33 @@ _TRANSLATIONS = {
         # ---- keyboard shortcuts (tray + cheat-sheet) ----
         "Keyboard shortcuts…": "Tastenkombinationen…",
         "Keyboard shortcuts": "Tastenkombinationen",
+
+        # ---- cheat-sheet rows and hints (review K-100) ----
+        "New note": "Neue Notiz",
+        "New note from clipboard": "Neue Notiz aus der Zwischenablage",
+        "Always on top": "Immer im Vordergrund",
+        "Lock / unlock": "Sperren / entsperren",
+        "Duplicate": "Duplizieren",
+        "Export…": "Exportieren…",
+        "Move to trash": "In den Papierkorb verschieben",
+        "Move note": "Notiz verschieben",
+        "Bold / Italic / Underline / Strikethrough": "Fett / Kursiv / Unterstrichen / Durchgestrichen",
+        "Font size": "Schriftgröße",
+        "Move checklist item ↑ / ↓": "Checklisten-Eintrag ↑ / ↓ verschieben",
+        "Indent list / checklist item": "Listen- / Checklisten-Eintrag einrücken",
+        "Outdent list / checklist item": "Listen- / Checklisten-Eintrag ausrücken",
+        "Exit code block": "Codeblock verlassen",
+        "Keyboard shortcuts (this window)": "Tastenkombinationen (dieses Fenster)",
+        "Close dialog / manager": "Dialog / Notizverwaltung schließen",
+
+        # ---- F1 keycap names — as this language's texts name the keys (review K-111) ----
+        "Ctrl": "Strg",
+        "Shift": "Umschalt",
+        "Enter": "Enter",
+        "Click the note's header first": "Zuerst auf die Kopfzeile der Notiz klicken",
+        "Makes it a sub-item of the one above": "Macht ihn zum Untereintrag des darüberliegenden",
+        "Plain Ctrl+V keeps the source formatting": "Normales Strg+V behält die Formatierung der Quelle",
+        "Starts a plain line below; plain Enter stays in the block": "Beginnt darunter eine normale Zeile; normales Enter bleibt im Block",
         "Turn these on or off in Settings.": "In den Einstellungen ein- oder ausschalten.",
         # ---- cheat-sheet tabs + section notes (translated via tr(title), so the
         # AST scan in test_i18n_hr_complete can't see them — that test checks the
@@ -461,6 +533,10 @@ _TRANSLATIONS = {
         # ---- generic actions / buttons ----
         "OK": "Aceptar",
         "Cancel": "Cancelar",
+
+        # ---- Yes/No on confirmation boxes — Qt's own labels aren't translated (review O-19) ----
+        "Yes": "Sí",
+        "No": "No",
         "Save": "Guardar",
         "Close": "Cerrar",
         "Apply": "Aplicar",
@@ -468,7 +544,6 @@ _TRANSLATIONS = {
         "Set": "Establecer",
         "Refresh": "Actualizar",
         "Copy": "Copiar",
-        "Copied": "Copiado",
 
         # ---- tray menu ----
         "New Note": "Nueva nota",
@@ -487,6 +562,13 @@ _TRANSLATIONS = {
         "Toggle Toolbar": "Mostrar/ocultar barra de herramientas",
         "Lock / Unlock": "Bloquear / desbloquear",
         "Hide Note": "Ocultar nota",
+
+        # ---- texts that had no tr() (review O-8, O-17) ----
+        "Show Note": "Mostrar nota",
+        "Pick a Colour": "Elegir un color",
+        "Export Notes": "Exportar notas",
+        "Import Notes": "Importar notas",
+        "JSON Files (*.json)": "Archivos JSON (*.json)",
         "Always on Top": "Siempre visible",
         "Favorite": "Favorito",
         "Add to Favorites": "Añadir a favoritos",
@@ -496,7 +578,6 @@ _TRANSLATIONS = {
         "Underline (Ctrl+U)": "Subrayado (Ctrl+U)",
         "Strikethrough (Ctrl+S)": "Tachado (Ctrl+S)",
         "Bullet list": "Lista con viñetas",
-        "Checklist": "Lista de tareas",
         "Checklist — Tab to indent, drag a box or Alt+↑/↓ to reorder":
             "Lista de tareas — Tab para sangrar, arrastra una casilla o Alt+↑/↓ para reordenar",
         "Checklist progress (done / total)": "Progreso de la lista (hechas / total)",
@@ -541,12 +622,9 @@ _TRANSLATIONS = {
         "Reminder: {} — change…": "Recordatorio: {} — cambiar…",
         "Current: ": "Actual: ",
         "Quick options:": "Opciones rápidas:",
-        "Or a specific time:": "O una hora específica:",
         "Or a specific date and time:": "O una fecha y hora específicas:",
         "Date": "Fecha",
         "Time": "Hora",
-        "In 1 min": "En 1 min",
-        "In 5 min": "En 5 min",
         "In 10 min": "En 10 min",
         "In 30 min": "En 30 min",
         "In 1 hour": "En 1 hora",
@@ -574,17 +652,27 @@ _TRANSLATIONS = {
         "Search Notes…": "Buscar notas…",
         "No matching notes": "No hay notas coincidentes",
         "Global shortcut for searching notes": "Atajo global para buscar notas",
-        "Scroll on tray icon to raise/lower notes": "Desplaza sobre el icono de la bandeja para subir/bajar notas",
-        "Scroll up = bring visible notes to front; scroll down = send them behind other windows. Pinned notes are left alone.":
-            "Desplazar hacia arriba = trae las notas visibles al frente; hacia abajo = las envía detrás de otras ventanas. Las notas fijadas no se ven afectadas.",
         "Press {} anywhere to open the search palette. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.":
             "Pulsa {} en cualquier lugar para abrir la paleta de búsqueda. Cámbialo en Configuración de GNOME → Teclado → Atajos personalizados.",
         "Registers a GNOME shortcut ({}) to open a search box for finding a note from anywhere.":
             "Registra un atajo de GNOME ({}) para abrir un cuadro de búsqueda y encontrar una nota desde cualquier lugar.",
         "Restore": "Restaurar",
+
+        # ---- counts as 'label: number' — no plural agreement needed (review K-107) ----
+        "Active: {} · Archived: {} · Trash: {}": "Activas: {} · Archivadas: {} · Papelera: {}",
+        "Matches: {}": "Coincidencias: {}",
+        "Notes exported: {}\nSaved to:\n{}": "Notas exportadas: {}\nGuardado en:\n{}",
+        "Notes imported: {}": "Notas importadas: {}",
+        "Restored: {}. Not restored: {} — the active limit ({}) was reached.": "Restauradas: {}. Sin restaurar: {} — se alcanzó el límite de notas activas ({}).",
+        "Permanently delete all notes in Trash ({})?\nThis cannot be undone.": "¿Eliminar permanentemente todas las notas de la papelera ({})?\nEsta acción no se puede deshacer.",
+        "Active notes: {}. Notes in the export file: {}.\n\nOnly {} more can be imported. Import those and skip the rest?": "Notas activas: {}. Notas en el archivo de exportación: {}.\n\nSolo se pueden importar {} más. ¿Importarlas y omitir el resto?",
+        "Notes in \"{name}\" that could not be opened: {count}. They were kept in the file unchanged, so nothing was lost.": "Notas de \"{name}\" que no se pudieron abrir: {count}. Se conservaron sin cambios en el archivo, así que no se perdió nada.",
         "Delete permanently": "Eliminar permanentemente",
         "Active": "Activas",
         "Archive": "Archivo",
+
+        # ---- archive ACTION (verb) — 'Archive' above is the Manager tab noun (review K-104) ----
+        "Archive Note": "Archivar nota",
         "Trash": "Papelera",
         "Active ({})": "Activas ({})",
         "Active ({}/{})": "Activas ({}/{})",
@@ -592,9 +680,6 @@ _TRANSLATIONS = {
         "Archive ({}/{})": "Archivo ({}/{})",
         "Trash ({})": "Papelera ({})",
         "Trash ({}/{})": "Papelera ({}/{})",
-        "{} matches": "{} coincidencias",
-        "{} active · {} in trash": "{} activas · {} en la papelera",
-        "{} active · {} archived · {} in trash": "{} activas · {} archivadas · {} en la papelera",
         "Archive Full": "Archivo lleno",
         "Active Full": "Activas al máximo",
         "Partly Restored": "Restaurado parcialmente",
@@ -604,10 +689,6 @@ _TRANSLATIONS = {
             "Ya tienes {} notas activas — el máximo.\nArchiva o elimina una primero.",
         "You already have {} active notes — the maximum.":
             "Ya tienes {} notas activas — el máximo.",
-        "Restored {} note(s). {} could not be restored — the active limit ({}) was reached.":
-            "Se restauraron {} nota(s). {} no se pudieron restaurar — se alcanzó el límite activo ({}).",
-        "Permanently delete all {} note(s) in Trash?\nThis cannot be undone.":
-            "¿Eliminar permanentemente las {} nota(s) de la papelera?\nEsto no se puede deshacer.",
 
         # ---- settings dialog ----
         "Start automatically on login": "Iniciar automáticamente al iniciar sesión",
@@ -627,8 +708,6 @@ _TRANSLATIONS = {
         "Registers a GNOME shortcut ({}) to create a note pre-filled with the clipboard contents.":
             "Registra un atajo de GNOME ({}) para crear una nota con el contenido del portapapeles ya incluido.",
         "UI Scale": "Escala de la interfaz",
-        "Scales UI text and note content (100%–200%)":
-            "Escala el texto de la interfaz y el contenido de las notas (100%–200%)",
         "Scales the whole interface, text and icons (100%–200%).":
             "Escala toda la interfaz, texto e iconos (100%–200%).",
         "Restart Sticky Notes to apply the new scale.":
@@ -637,7 +716,6 @@ _TRANSLATIONS = {
         "Default font size": "Tamaño de fuente predeterminado",
         "Choose Font": "Elegir fuente",
         "Search fonts…": "Buscar fuentes…",
-        "Apply Font to New Notes": "Aplicar fuente a las notas nuevas",
         "Apply to New Notes": "Aplicar a notas nuevas",
         "Note": "Nota",
         "Default size for new notes": "Tamaño predeterminado de las notas nuevas",
@@ -655,22 +733,19 @@ _TRANSLATIONS = {
         "8 hours": "8 horas",
         "12 hours": "12 horas",
         "24 hours": "24 horas",
+        "Disabled": "Desactivada",  # backup interval off (K-116)
         "Backup Now": "Hacer copia ahora",
         "Last backup: {}": "Última copia: {}",
         "No backup yet": "Todavía no hay copia",
         "Restore from Backup": "Restaurar desde copia de seguridad",
         "Notes recovery": "Recuperación de notas",
         "Some data files could not be read.": "Algunos archivos de datos no se pudieron leer.",
-        '"{name}" could not be read and was restored from its backup.':
-            '"{name}" no se pudo leer y se restauró desde su copia de seguridad.',
         '"{name}" could not be read and no valid backup was found.':
             '"{name}" no se pudo leer y no se encontró ninguna copia de seguridad válida.',
         'The damaged file was kept as "{kept}".':
             'El archivo dañado se conservó como "{kept}".',
         'The damaged file was kept as "{kept}" so no data was overwritten.':
             'El archivo dañado se conservó como "{kept}" para no sobrescribir ningún dato.',
-        "Restore notes from backup dated:\n{}\n\n⚠  Current notes will be replaced!":
-            "Restaurar notas desde la copia de seguridad del:\n{}\n\n⚠  ¡Las notas actuales serán reemplazadas!",
         "EXPORT / IMPORT": "EXPORTAR / IMPORTAR",
         "Export to JSON…": "Exportar a JSON…",
         "Import from JSON…": "Importar desde JSON…",
@@ -680,7 +755,6 @@ _TRANSLATIONS = {
         "General": "General",
         "Backup": "Copia de seguridad",
         # snapping
-        "Snapping": "Ajuste",
         "Snapping && Tray": "Ajuste && bandeja",
         "Tray": "Bandeja",
         "Snap to grid": "Ajustar a la cuadrícula",
@@ -704,19 +778,11 @@ _TRANSLATIONS = {
         "Limit Reached": "Límite alcanzado",
         "Maximum of {} active notes reached.\nArchive or move some notes to Trash before creating new ones.":
             "Se alcanzó el máximo de {} notas activas.\nArchiva o mueve algunas notas a la papelera antes de crear otras nuevas.",
-        "Maximum of 20 active notes reached.\nMove some notes to Trash before creating new ones.":
-            "Se alcanzó el máximo de 20 notas activas.\nMueve algunas notas a la papelera antes de crear otras nuevas.",
         "Export Complete": "Exportación completada",
         "Export All": "Exportar todo",
         "Export": "Exportar",
         "There are no archived notes to export.": "No hay notas archivadas para exportar.",
         "Export all archived notes to a JSON file.": "Exporta todas las notas archivadas a un archivo JSON.",
-        "Backup saves local “.bak” copies of ALL your notes (active, archived "
-        "and trash), kept next to your data on this computer. Restore brings all "
-        "three back.":
-            "La copia de seguridad guarda copias locales “.bak” de TODAS tus notas "
-            "(activas, archivadas y en la papelera), junto a tus datos en este "
-            "ordenador. Restaurar las recupera todas.",
         "Export writes a portable JSON file of your ACTIVE notes (to move to "
         "another computer or re-import). Import always brings notes in as active. "
         "To export archived notes, use “Export All” in the Manager's Archive tab.":
@@ -727,15 +793,9 @@ _TRANSLATIONS = {
         "Import Complete": "Importación completada",
         "Import Failed": "Error al importar",
         "Import — Limit Reached": "Importar — límite alcanzado",
-        "You have {} active note(s). The export file contains {} note(s).\n\nYou can import at most {} note(s).\n\nImport the first {} and skip the rest?":
-            "Tienes {} nota(s) activa(s). El archivo de exportación contiene {} nota(s).\n\nPuedes importar como máximo {} nota(s).\n\n¿Importar las primeras {} y omitir el resto?",
-        "Exported {} note(s) to:\n{}": "Se exportaron {} nota(s) a:\n{}",
-        "Imported {} note(s) successfully.": "Se importaron {} nota(s) correctamente.",
         "Could not read export file:\n{}": "No se pudo leer el archivo de exportación:\n{}",
         "You already have {} active notes — the maximum.\nMove some notes to Trash before importing.":
             "Ya tienes {} notas activas — el máximo.\nMueve algunas notas a la papelera antes de importar.",
-        "You already have 20 active notes — the maximum.\nMove some notes to Trash before importing.":
-            "Ya tienes 20 notas activas — el máximo.\nMueve algunas notas a la papelera antes de importar.",
 
         # ---- notifications ----
         "Sticky Notes — Reminder": "Sticky Notes — Recordatorio",
@@ -831,6 +891,33 @@ _TRANSLATIONS = {
         # ---- keyboard shortcuts (tray + cheat-sheet) ----
         "Keyboard shortcuts…": "Atajos de teclado…",
         "Keyboard shortcuts": "Atajos de teclado",
+
+        # ---- cheat-sheet rows and hints (review K-100) ----
+        "New note": "Nueva nota",
+        "New note from clipboard": "Nueva nota desde el portapapeles",
+        "Always on top": "Siempre visible",
+        "Lock / unlock": "Bloquear / desbloquear",
+        "Duplicate": "Duplicar",
+        "Export…": "Exportar…",
+        "Move to trash": "Mover a la papelera",
+        "Move note": "Mover la nota",
+        "Bold / Italic / Underline / Strikethrough": "Negrita / Cursiva / Subrayado / Tachado",
+        "Font size": "Tamaño de fuente",
+        "Move checklist item ↑ / ↓": "Mover elemento de la lista de tareas ↑ / ↓",
+        "Indent list / checklist item": "Sangrar elemento de lista / lista de tareas",
+        "Outdent list / checklist item": "Quitar sangría del elemento de lista / lista de tareas",
+        "Exit code block": "Salir del bloque de código",
+        "Keyboard shortcuts (this window)": "Atajos de teclado (esta ventana)",
+        "Close dialog / manager": "Cerrar diálogo / administrador de notas",
+
+        # ---- F1 keycap names — as this language's texts name the keys (review K-111) ----
+        "Ctrl": "Ctrl",
+        "Shift": "Shift",
+        "Enter": "Enter",
+        "Click the note's header first": "Haz clic primero en el encabezado de la nota",
+        "Makes it a sub-item of the one above": "Lo convierte en subelemento del de arriba",
+        "Plain Ctrl+V keeps the source formatting": "Ctrl+V normal conserva el formato de origen",
+        "Starts a plain line below; plain Enter stays in the block": "Empieza una línea normal debajo; Enter normal se queda en el bloque",
         "Turn these on or off in Settings.": "Actívalos o desactívalos en Ajustes.",
         # ---- cheat-sheet tabs + section notes (translated via tr(title), so the
         # AST scan in test_i18n_hr_complete can't see them — that test checks the
@@ -855,6 +942,10 @@ _TRANSLATIONS = {
 
         'OK': 'OK',
         'Cancel': 'Annuler',
+
+        # ---- Yes/No on confirmation boxes — Qt's own labels aren't translated (review O-19) ----
+        "Yes": "Oui",
+        "No": "Non",
         'Save': 'Enregistrer',
         'Close': 'Fermer',
         'Apply': 'Appliquer',
@@ -862,7 +953,6 @@ _TRANSLATIONS = {
         'Set': 'Définir',
         'Refresh': 'Actualiser',
         'Copy': 'Copier',
-        'Copied': 'Copié',
         'New Note': 'Nouvelle note',
         'Show All': 'Tout afficher',
         'Hide All': 'Tout masquer',
@@ -877,6 +967,13 @@ _TRANSLATIONS = {
         'Toggle Toolbar': "Afficher/masquer la barre d'outils",
         'Lock / Unlock': 'Verrouiller / déverrouiller',
         'Hide Note': 'Masquer la note',
+
+        # ---- texts that had no tr() (review O-8, O-17) ----
+        "Show Note": "Afficher la note",
+        "Pick a Colour": "Choisir une couleur",
+        "Export Notes": "Exporter les notes",
+        "Import Notes": "Importer des notes",
+        "JSON Files (*.json)": "Fichiers JSON (*.json)",
         'Always on Top': 'Toujours au premier plan',
         'Favorite': 'Favori',
         'Add to Favorites': 'Ajouter aux favoris',
@@ -886,7 +983,6 @@ _TRANSLATIONS = {
         'Underline (Ctrl+U)': 'Souligné (Ctrl+U)',
         'Strikethrough (Ctrl+S)': 'Barré (Ctrl+S)',
         'Bullet list': 'Liste à puces',
-        'Checklist': 'Liste de tâches',
         'Checklist — Tab to indent, drag a box or Alt+↑/↓ to reorder': 'Liste de tâches — Tab pour indenter, faites glisser une case ou Alt+↑/↓ pour réorganiser',
         'Checklist progress (done / total)': 'Progression de la liste (faites / total)',
         'Increase font size': 'Augmenter la taille de la police',
@@ -921,12 +1017,9 @@ _TRANSLATIONS = {
         'Reminder: {} — change…': 'Rappel : {} — modifier…',
         'Current: ': 'Actuel : ',
         'Quick options:': 'Options rapides :',
-        'Or a specific time:': 'Ou une heure précise :',
         'Or a specific date and time:': 'Ou une date et heure précises :',
         'Date': 'Date',
         'Time': 'Heure',
-        'In 1 min': 'Dans 1 min',
-        'In 5 min': 'Dans 5 min',
         'In 10 min': 'Dans 10 min',
         'In 30 min': 'Dans 30 min',
         'In 1 hour': 'Dans 1 heure',
@@ -950,14 +1043,25 @@ _TRANSLATIONS = {
         'Search Notes…': 'Rechercher des notes…',
         'No matching notes': 'Aucune note correspondante',
         'Global shortcut for searching notes': 'Raccourci global pour rechercher des notes',
-        'Scroll on tray icon to raise/lower notes': "Défiler sur l'icône de la zone de notification pour lever/abaisser les notes",
-        'Scroll up = bring visible notes to front; scroll down = send them behind other windows. Pinned notes are left alone.': 'Défiler vers le haut = amène les notes visibles au premier plan ; défiler vers le bas = les envoie derrière les autres fenêtres. Les notes épinglées ne sont pas affectées.',
         'Press {} anywhere to open the search palette. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.': "Appuyez sur {} n'importe où pour ouvrir la palette de recherche. Modifiable dans Paramètres GNOME → Clavier → Raccourcis personnalisés.",
         'Registers a GNOME shortcut ({}) to open a search box for finding a note from anywhere.': "Enregistre un raccourci GNOME ({}) pour ouvrir un champ de recherche permettant de trouver une note depuis n'importe où.",
         'Restore': 'Restaurer',
+
+        # ---- counts as 'label: number' — no plural agreement needed (review K-107) ----
+        "Active: {} · Archived: {} · Trash: {}": "Actives : {} · Archivées : {} · Corbeille : {}",
+        "Matches: {}": "Résultats : {}",
+        "Notes exported: {}\nSaved to:\n{}": "Notes exportées : {}\nEnregistré dans :\n{}",
+        "Notes imported: {}": "Notes importées : {}",
+        "Restored: {}. Not restored: {} — the active limit ({}) was reached.": "Restaurées : {}. Non restaurées : {} — la limite de notes actives ({}) est atteinte.",
+        "Permanently delete all notes in Trash ({})?\nThis cannot be undone.": "Supprimer définitivement toutes les notes de la corbeille ({}) ?\nCette action est irréversible.",
+        "Active notes: {}. Notes in the export file: {}.\n\nOnly {} more can be imported. Import those and skip the rest?": "Notes actives : {}. Notes dans le fichier d'export : {}.\n\nSeules {} de plus peuvent être importées. Les importer et ignorer le reste ?",
+        "Notes in \"{name}\" that could not be opened: {count}. They were kept in the file unchanged, so nothing was lost.": "Notes de « {name} » qui n'ont pas pu être ouvertes : {count}. Elles ont été conservées telles quelles dans le fichier : rien n'a été perdu.",
         'Delete permanently': 'Supprimer définitivement',
         'Active': 'Actives',
         'Archive': 'Archive',
+
+        # ---- archive ACTION (verb) — 'Archive' above is the Manager tab noun (review K-104) ----
+        "Archive Note": "Archiver la note",
         'Trash': 'Corbeille',
         'Active ({})': 'Actives ({})',
         'Active ({}/{})': 'Actives ({}/{})',
@@ -965,17 +1069,12 @@ _TRANSLATIONS = {
         'Archive ({}/{})': 'Archive ({}/{})',
         'Trash ({})': 'Corbeille ({})',
         'Trash ({}/{})': 'Corbeille ({}/{})',
-        '{} matches': '{} résultats',
-        '{} active · {} in trash': '{} actives · {} dans la corbeille',
-        '{} active · {} archived · {} in trash': '{} actives · {} archivées · {} dans la corbeille',
         'Archive Full': 'Archive pleine',
         'Active Full': 'Actives au maximum',
         'Partly Restored': 'Partiellement restauré',
         'Archive is full ({} notes).\nRemove something from the Archive first.': "L'archive est pleine ({} notes).\nSupprimez d'abord quelque chose de l'archive.",
         'You already have {} active notes — the maximum.\nArchive or delete one first.': "Vous avez déjà {} notes actives — le maximum.\nArchivez ou supprimez-en une d'abord.",
         'You already have {} active notes — the maximum.': 'Vous avez déjà {} notes actives — le maximum.',
-        'Restored {} note(s). {} could not be restored — the active limit ({}) was reached.': "{} note(s) restaurée(s). {} n'a/n'ont pas pu être restaurée(s) — la limite active ({}) a été atteinte.",
-        'Permanently delete all {} note(s) in Trash?\nThis cannot be undone.': 'Supprimer définitivement les {} note(s) de la corbeille ?\nCette action est irréversible.',
         'Start automatically on login': 'Démarrer automatiquement à la connexion',
         'Creates an autostart entry in ~/.config/autostart/': 'Crée une entrée de démarrage automatique dans ~/.config/autostart/',
         'Requires GNOME (gsettings). Bind a shortcut manually instead.': 'Nécessite GNOME (gsettings). Définissez plutôt un raccourci manuellement.',
@@ -986,14 +1085,12 @@ _TRANSLATIONS = {
         'Registers a GNOME shortcut ({}) to create a new note.': 'Enregistre un raccourci GNOME ({}) pour créer une nouvelle note.',
         'Registers a GNOME shortcut ({}) to create a note pre-filled with the clipboard contents.': 'Enregistre un raccourci GNOME ({}) pour créer une note pré-remplie avec le contenu du presse-papiers.',
         'UI Scale': "Échelle de l'interface",
-        'Scales UI text and note content (100%–200%)': "Redimensionne le texte de l'interface et le contenu des notes (100 %–200 %)",
         'Scales the whole interface, text and icons (100%–200%).': "Redimensionne toute l'interface, le texte et les icônes (100 %–200 %).",
         'Restart Sticky Notes to apply the new scale.': 'Redémarrez Sticky Notes pour appliquer la nouvelle échelle.',
         'Restart now': 'Redémarrer maintenant',
         'Default font size': 'Taille de police par défaut',
         'Choose Font': 'Choisir une police',
         'Search fonts…': 'Rechercher des polices…',
-        'Apply Font to New Notes': 'Appliquer la police aux nouvelles notes',
         'Apply to New Notes': 'Appliquer aux nouvelles notes',
         'Note': 'Note',
         'Default size for new notes': 'Taille par défaut des nouvelles notes',
@@ -1010,17 +1107,16 @@ _TRANSLATIONS = {
         '8 hours': '8 heures',
         '12 hours': '12 heures',
         '24 hours': '24 heures',
+        'Disabled': 'Désactivée',  # backup interval off (K-116)
         'Backup Now': 'Sauvegarder maintenant',
         'Last backup: {}': 'Dernière sauvegarde : {}',
         'No backup yet': "Aucune sauvegarde pour l'instant",
         'Restore from Backup': 'Restaurer depuis une sauvegarde',
         'Notes recovery': 'Récupération des notes',
         'Some data files could not be read.': "Certains fichiers de données n'ont pas pu être lus.",
-        '"{name}" could not be read and was restored from its backup.': "« {name} » n'a pas pu être lu et a été restauré à partir de sa sauvegarde.",
         '"{name}" could not be read and no valid backup was found.': "« {name} » n'a pas pu être lu et aucune sauvegarde valide n'a été trouvée.",
         'The damaged file was kept as "{kept}".': 'Le fichier endommagé a été conservé sous le nom « {kept} ».',
         'The damaged file was kept as "{kept}" so no data was overwritten.': "Le fichier endommagé a été conservé sous le nom « {kept} » afin qu'aucune donnée ne soit écrasée.",
-        'Restore notes from backup dated:\n{}\n\n⚠  Current notes will be replaced!': 'Restaurer les notes à partir de la sauvegarde datée du :\n{}\n\n⚠  Les notes actuelles seront remplacées !',
         'EXPORT / IMPORT': 'EXPORT / IMPORT',
         'Export to JSON…': 'Exporter en JSON…',
         'Import from JSON…': 'Importer depuis JSON…',
@@ -1028,7 +1124,6 @@ _TRANSLATIONS = {
         'Language changes apply after restart.': "Les changements de langue s'appliquent après redémarrage.",
         'General': 'Général',
         'Backup': 'Sauvegarde',
-        'Snapping': 'Alignement',
         'Snapping && Tray': 'Alignement && Zone de notification',
         'Tray': 'Zone de notification',
         'Snap to grid': 'Aligner sur la grille',
@@ -1046,23 +1141,17 @@ _TRANSLATIONS = {
         'Buy me a coffee': 'Offrez-moi un café',
         'Limit Reached': 'Limite atteinte',
         'Maximum of {} active notes reached.\nArchive or move some notes to Trash before creating new ones.': "Maximum de {} notes actives atteint.\nArchivez ou déplacez des notes vers la corbeille avant d'en créer de nouvelles.",
-        'Maximum of 20 active notes reached.\nMove some notes to Trash before creating new ones.': "Maximum de 20 notes actives atteint.\nDéplacez des notes vers la corbeille avant d'en créer de nouvelles.",
         'Export Complete': 'Export terminé',
         'Export All': 'Tout exporter',
         'Export': 'Exporter',
         'There are no archived notes to export.': "Il n'y a aucune note archivée à exporter.",
         'Export all archived notes to a JSON file.': 'Exporte toutes les notes archivées dans un fichier JSON.',
-        'Backup saves local “.bak” copies of ALL your notes (active, archived and trash), kept next to your data on this computer. Restore brings all three back.': 'La sauvegarde enregistre des copies locales « .bak » de TOUTES vos notes (actives, archivées et corbeille), conservées à côté de vos données sur cet ordinateur. La restauration ramène les trois.',
         "Export writes a portable JSON file of your ACTIVE notes (to move to another computer or re-import). Import always brings notes in as active. To export archived notes, use “Export All” in the Manager's Archive tab.": "L'export écrit un fichier JSON portable de vos notes ACTIVES (pour les transférer sur un autre ordinateur ou les réimporter). L'import ajoute toujours les notes comme actives. Pour exporter les notes archivées, utilisez « Tout exporter » dans l'onglet Archive du Gestionnaire.",
         'Import Complete': 'Import terminé',
         'Import Failed': "Échec de l'import",
         'Import — Limit Reached': 'Import — limite atteinte',
-        'You have {} active note(s). The export file contains {} note(s).\n\nYou can import at most {} note(s).\n\nImport the first {} and skip the rest?': "Vous avez {} note(s) active(s). Le fichier d'export contient {} note(s).\n\nVous pouvez importer au maximum {} note(s).\n\nImporter les {} premières et ignorer le reste ?",
-        'Exported {} note(s) to:\n{}': '{} note(s) exportée(s) vers :\n{}',
-        'Imported {} note(s) successfully.': '{} note(s) importée(s) avec succès.',
         'Could not read export file:\n{}': "Impossible de lire le fichier d'export :\n{}",
         'You already have {} active notes — the maximum.\nMove some notes to Trash before importing.': "Vous avez déjà {} notes actives — le maximum.\nDéplacez des notes vers la corbeille avant d'importer.",
-        'You already have 20 active notes — the maximum.\nMove some notes to Trash before importing.': "Vous avez déjà 20 notes actives — le maximum.\nDéplacez des notes vers la corbeille avant d'importer.",
         'Sticky Notes — Reminder': 'Sticky Notes — Rappel',
         'Snooze 10 min': 'Reporter de 10 min',
         'Adjust text & icon colour to note background': "Adapter la couleur du texte et des icônes à l'arrière-plan de la note",
@@ -1106,6 +1195,33 @@ _TRANSLATIONS = {
         '"{name}" could not be read and was restored from the backup of {when}.': "« {name} » n'a pas pu être lu et a été restauré à partir de la sauvegarde du {when}.",
         'Keyboard shortcuts…': 'Raccourcis clavier…',
         'Keyboard shortcuts': 'Raccourcis clavier',
+
+        # ---- cheat-sheet rows and hints (review K-100) ----
+        "New note": "Nouvelle note",
+        "New note from clipboard": "Nouvelle note depuis le presse-papiers",
+        "Always on top": "Toujours au premier plan",
+        "Lock / unlock": "Verrouiller / déverrouiller",
+        "Duplicate": "Dupliquer",
+        "Export…": "Exporter…",
+        "Move to trash": "Déplacer vers la corbeille",
+        "Move note": "Déplacer la note",
+        "Bold / Italic / Underline / Strikethrough": "Gras / Italique / Souligné / Barré",
+        "Font size": "Taille de police",
+        "Move checklist item ↑ / ↓": "Déplacer un élément de liste de tâches ↑ / ↓",
+        "Indent list / checklist item": "Indenter un élément de liste / liste de tâches",
+        "Outdent list / checklist item": "Désindenter un élément de liste / liste de tâches",
+        "Exit code block": "Sortir du bloc de code",
+        "Keyboard shortcuts (this window)": "Raccourcis clavier (cette fenêtre)",
+        "Close dialog / manager": "Fermer la boîte de dialogue / le gestionnaire",
+
+        # ---- F1 keycap names — as this language's texts name the keys (review K-111) ----
+        "Ctrl": "Ctrl",
+        "Shift": "Maj",
+        "Enter": "Entrée",
+        "Click the note's header first": "Cliquez d'abord sur l'en-tête de la note",
+        "Makes it a sub-item of the one above": "En fait un sous-élément de celui du dessus",
+        "Plain Ctrl+V keeps the source formatting": "Ctrl+V simple conserve la mise en forme d'origine",
+        "Starts a plain line below; plain Enter stays in the block": "Commence une ligne normale en dessous ; Entrée simple reste dans le bloc",
         'Turn these on or off in Settings.': 'Activez-les ou désactivez-les dans les Paramètres.',
         'Global': 'Global',
         'Text & lists': 'Texte et listes',
@@ -1124,6 +1240,10 @@ _TRANSLATIONS = {
         # ---- generic actions / buttons ----
         "OK": "U redu",
         "Cancel": "Odustani",
+
+        # ---- Yes/No on confirmation boxes — Qt's own labels aren't translated (review O-19) ----
+        "Yes": "Da",
+        "No": "Ne",
         "Save": "Spremi",
         "Close": "Zatvori",
         "Apply": "Primijeni",
@@ -1131,7 +1251,6 @@ _TRANSLATIONS = {
         "Set": "Postavi",
         "Refresh": "Osvježi",
         "Copy": "Kopiraj",
-        "Copied": "Kopirano",
 
         # ---- tray menu ----
         "New Note": "Nova bilješka",
@@ -1150,6 +1269,13 @@ _TRANSLATIONS = {
         "Toggle Toolbar": "Prikaži/sakrij alatnu traku",
         "Lock / Unlock": "Zaključaj / otključaj",
         "Hide Note": "Sakrij bilješku",
+
+        # ---- texts that had no tr() (review O-8, O-17) ----
+        "Show Note": "Prikaži bilješku",
+        "Pick a Colour": "Odaberi boju",
+        "Export Notes": "Izvoz bilješki",
+        "Import Notes": "Uvoz bilješki",
+        "JSON Files (*.json)": "JSON datoteke (*.json)",
         "Always on Top": "Uvijek na vrhu",
         "Favorite": "Favorit",
         "Add to Favorites": "Dodaj u favorite",
@@ -1159,7 +1285,6 @@ _TRANSLATIONS = {
         "Underline (Ctrl+U)": "Podcrtano (Ctrl+U)",
         "Strikethrough (Ctrl+S)": "Precrtano (Ctrl+S)",
         "Bullet list": "Lista s oznakama",
-        "Checklist": "Lista zadataka",
         "Checklist — Tab to indent, drag a box or Alt+↑/↓ to reorder":
             "Lista zadataka — Tab za uvlačenje, povuci okvir ili Alt+↑/↓ za presloživanje",
         "Checklist progress (done / total)": "Napredak liste (gotovo / ukupno)",
@@ -1204,12 +1329,9 @@ _TRANSLATIONS = {
         "Reminder: {} — change…": "Podsjetnik: {} — promijeni…",
         "Current: ": "Trenutno: ",
         "Quick options:": "Brze opcije:",
-        "Or a specific time:": "Ili točno vrijeme:",
         "Or a specific date and time:": "Ili određeni datum i vrijeme:",
         "Date": "Datum",
         "Time": "Vrijeme",
-        "In 1 min": "Za 1 min",
-        "In 5 min": "Za 5 min",
         "In 10 min": "Za 10 min",
         "In 30 min": "Za 30 min",
         "In 1 hour": "Za 1 sat",
@@ -1237,17 +1359,27 @@ _TRANSLATIONS = {
         "Search Notes…": "Pretraži bilješke…",
         "No matching notes": "Nema podudarnih bilješki",
         "Global shortcut for searching notes": "Globalni prečac za pretragu bilješki",
-        "Scroll on tray icon to raise/lower notes": "Scroll na tray ikoni za dizanje/spuštanje bilješki",
-        "Scroll up = bring visible notes to front; scroll down = send them behind other windows. Pinned notes are left alone.":
-            "Scroll gore = vidljive bilješke naprijed; scroll dolje = iza ostalih prozora. Pinane se ne diraju.",
         "Press {} anywhere to open the search palette. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.":
-            "Pritisni {} bilo gdje za otvaranje pretrage. Promijeni prečac u GNOME Settings → Keyboard → Custom Shortcuts.",
+            "Pritisnite {} bilo gdje za otvaranje pretrage. Promijenite ga u GNOME Postavke → Tipkovnica → Prilagođeni prečaci.",
         "Registers a GNOME shortcut ({}) to open a search box for finding a note from anywhere.":
             "Registrira GNOME prečac ({}) za otvaranje pretrage bilješki s bilo kojeg mjesta.",
         "Restore": "Vrati",
+
+        # ---- counts as 'label: number' — no plural agreement needed (review K-107) ----
+        "Active: {} · Archived: {} · Trash: {}": "Aktivne: {} · Arhivirane: {} · Smeće: {}",
+        "Matches: {}": "Podudaranja: {}",
+        "Notes exported: {}\nSaved to:\n{}": "Izvezene bilješke: {}\nSpremljeno u:\n{}",
+        "Notes imported: {}": "Uvezene bilješke: {}",
+        "Restored: {}. Not restored: {} — the active limit ({}) was reached.": "Vraćeno: {}. Nije vraćeno: {} — dosegnut je limit aktivnih ({}).",
+        "Permanently delete all notes in Trash ({})?\nThis cannot be undone.": "Trajno izbrisati sve bilješke u smeću ({})?\nOvo se ne može poništiti.",
+        "Active notes: {}. Notes in the export file: {}.\n\nOnly {} more can be imported. Import those and skip the rest?": "Aktivne bilješke: {}. Bilješke u datoteci izvoza: {}.\n\nMože se uvesti još samo {}. Uvesti njih i preskočiti ostatak?",
+        "Notes in \"{name}\" that could not be opened: {count}. They were kept in the file unchanged, so nothing was lost.": "Bilješke iz „{name}” koje nije moguće otvoriti: {count}. Sačuvane su nepromijenjene u datoteci, pa ništa nije izgubljeno.",
         "Delete permanently": "Trajno izbriši",
         "Active": "Aktivne",
         "Archive": "Arhiva",
+
+        # ---- archive ACTION (verb) — 'Archive' above is the Manager tab noun (review K-104) ----
+        "Archive Note": "Arhiviraj bilješku",
         "Trash": "Smeće",
         "Active ({})": "Aktivne ({})",
         "Active ({}/{})": "Aktivne ({}/{})",
@@ -1255,9 +1387,6 @@ _TRANSLATIONS = {
         "Archive ({}/{})": "Arhiva ({}/{})",
         "Trash ({})": "Smeće ({})",
         "Trash ({}/{})": "Smeće ({}/{})",
-        "{} matches": "{} podudaranja",
-        "{} active · {} in trash": "{} aktivnih · {} u smeću",
-        "{} active · {} archived · {} in trash": "{} aktivnih · {} arhiviranih · {} u smeću",
         "Archive Full": "Arhiva puna",
         "Active Full": "Aktivne pune",
         "Partly Restored": "Djelomično vraćeno",
@@ -1267,31 +1396,25 @@ _TRANSLATIONS = {
             "Već imate {} aktivnih bilješki — maksimum.\nPrvo neku arhivirajte ili izbrišite.",
         "You already have {} active notes — the maximum.":
             "Već imate {} aktivnih bilješki — maksimum.",
-        "Restored {} note(s). {} could not be restored — the active limit ({}) was reached.":
-            "Vraćeno {} bilješki. {} nije moguće vratiti — dosegnut je limit aktivnih ({}).",
-        "Permanently delete all {} note(s) in Trash?\nThis cannot be undone.":
-            "Trajno izbrisati svih {} bilješki u smeću?\nOvo se ne može poništiti.",
 
         # ---- settings dialog ----
         "Start automatically on login": "Automatski pokreni pri prijavi",
         "Creates an autostart entry in ~/.config/autostart/":
             "Stvara stavku automatskog pokretanja u ~/.config/autostart/",
         "Requires GNOME (gsettings). Bind a shortcut manually instead.":
-            "Zahtijeva GNOME (gsettings). Umjesto toga ručno postavite prečicu.",
-        "Global shortcut for new note": "Globalna prečica za novu bilješku",
+            "Zahtijeva GNOME (gsettings). Umjesto toga ručno postavite prečac.",
+        "Global shortcut for new note": "Globalni prečac za novu bilješku",
         "Global shortcut for new note from clipboard":
-            "Globalna prečica za bilješku iz međuspremnika",
+            "Globalni prečac za bilješku iz međuspremnika",
         "Press {} anywhere to create a new note. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.":
-            "Pritisnite {} bilo gdje za novu bilješku. Promijenite je u GNOME Postavke → Tipkovnica → Prilagođene prečice.",
+            "Pritisnite {} bilo gdje za novu bilješku. Promijenite ga u GNOME Postavke → Tipkovnica → Prilagođeni prečaci.",
         "Press {} anywhere to create a note from the clipboard. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.":
-            "Pritisnite {} bilo gdje za bilješku iz međuspremnika. Promijenite je u GNOME Postavke → Tipkovnica → Prilagođene prečice.",
+            "Pritisnite {} bilo gdje za bilješku iz međuspremnika. Promijenite ga u GNOME Postavke → Tipkovnica → Prilagođeni prečaci.",
         "Registers a GNOME shortcut ({}) to create a new note.":
-            "Registrira GNOME prečicu ({}) za stvaranje nove bilješke.",
+            "Registrira GNOME prečac ({}) za stvaranje nove bilješke.",
         "Registers a GNOME shortcut ({}) to create a note pre-filled with the clipboard contents.":
-            "Registrira GNOME prečicu ({}) za bilješku ispunjenu sadržajem međuspremnika.",
+            "Registrira GNOME prečac ({}) za bilješku ispunjenu sadržajem međuspremnika.",
         "UI Scale": "Veličina sučelja",
-        "Scales UI text and note content (100%–200%)":
-            "Skalira tekst sučelja i sadržaj bilješki (100%–200%)",
         "Scales the whole interface, text and icons (100%–200%).":
             "Skalira cijelo sučelje, tekst i ikone (100%–200%).",
         "Restart Sticky Notes to apply the new scale.":
@@ -1300,7 +1423,6 @@ _TRANSLATIONS = {
         "Default font size": "Zadana veličina fonta",
         "Choose Font": "Odaberi font",
         "Search fonts…": "Pretraži fontove…",
-        "Apply Font to New Notes": "Primijeni font na nove bilješke",
         "Apply to New Notes": "Primijeni na nove bilješke",
         "Note": "Bilješka",
         "Default size for new notes": "Zadana veličina novih bilješki",
@@ -1318,22 +1440,19 @@ _TRANSLATIONS = {
         "8 hours": "8 sati",
         "12 hours": "12 sati",
         "24 hours": "24 sata",
+        "Disabled": "Isključeno",  # backup interval off (K-116)
         "Backup Now": "Napravi kopiju sada",
         "Last backup: {}": "Zadnja kopija: {}",
         "No backup yet": "Još nema kopije",
         "Restore from Backup": "Vrati iz kopije",
         "Notes recovery": "Oporavak bilješki",
         "Some data files could not be read.": "Neke datoteke s podacima nije bilo moguće pročitati.",
-        '"{name}" could not be read and was restored from its backup.':
-            '"{name}" nije bilo moguće pročitati i vraćena je iz sigurnosne kopije.',
         '"{name}" could not be read and no valid backup was found.':
-            '"{name}" nije bilo moguće pročitati i nije nađena valjana sigurnosna kopija.',
+            "„{name}” nije bilo moguće pročitati i nije nađena valjana sigurnosna kopija.",
         'The damaged file was kept as "{kept}".':
-            'Oštećena datoteka sačuvana je kao "{kept}".',
+            "Oštećena datoteka sačuvana je kao „{kept}”.",
         'The damaged file was kept as "{kept}" so no data was overwritten.':
-            'Oštećena datoteka sačuvana je kao "{kept}" pa ništa nije prepisano.',
-        "Restore notes from backup dated:\n{}\n\n⚠  Current notes will be replaced!":
-            "Vratiti bilješke iz kopije od:\n{}\n\n⚠  Trenutne bilješke bit će zamijenjene!",
+            "Oštećena datoteka sačuvana je kao „{kept}” pa ništa nije prepisano.",
         "EXPORT / IMPORT": "IZVOZ / UVOZ",
         "Export to JSON…": "Izvezi u JSON…",
         "Import from JSON…": "Uvezi iz JSON…",
@@ -1343,7 +1462,6 @@ _TRANSLATIONS = {
         "General": "Općenito",
         "Backup": "Sigurnosne kopije",
         # snapping
-        "Snapping": "Prianjanje",
         "Snapping && Tray": "Prianjanje && traka",
         "Tray": "Traka",
         "Snap to grid": "Prianjanje uz mrežu",
@@ -1367,37 +1485,21 @@ _TRANSLATIONS = {
         "Limit Reached": "Dosegnuto ograničenje",
         "Maximum of {} active notes reached.\nArchive or move some notes to Trash before creating new ones.":
             "Dosegnut je maksimum od {} aktivnih bilješki.\nArhivirajte ili premjestite neke u smeće prije stvaranja novih.",
-        "Maximum of 20 active notes reached.\nMove some notes to Trash before creating new ones.":
-            "Dosegnut je maksimum od 20 aktivnih bilješki.\nPremjestite neke u smeće prije stvaranja novih.",
         "Export Complete": "Izvoz dovršen",
         "Export All": "Izvezi sve",
         "Export": "Izvezi",
         "There are no archived notes to export.": "Nema arhiviranih bilješki za izvoz.",
         "Export all archived notes to a JSON file.": "Izvezi sve arhivirane bilješke u JSON datoteku.",
-        "Backup saves local “.bak” copies of ALL your notes (active, archived "
-        "and trash), kept next to your data on this computer. Restore brings all "
-        "three back.":
-            "Sigurnosna kopija sprema lokalne „.bak” kopije SVIH bilješki (aktivne, "
-            "arhivirane i smeće), pored tvojih podataka na ovom računalu. Vraćanje "
-            "vraća sve tri.",
         "Export writes a portable JSON file of your ACTIVE notes (to move to "
         "another computer or re-import). Import always brings notes in as active. "
         "To export archived notes, use “Export All” in the Manager's Archive tab.":
-            "Izvoz zapisuje prenosivu JSON datoteku tvojih AKTIVNIH bilješki (za "
-            "prijenos na drugo računalo ili ponovni uvoz). Uvoz uvijek dodaje bilješke "
-            "kao aktivne. Za izvoz arhiviranih koristi „Izvezi sve” u kartici Arhiva u Pregledniku.",
+            "Izvoz zapisuje prenosivu JSON datoteku vaših AKTIVNIH bilješki (za prijenos na drugo računalo ili ponovni uvoz). Uvoz uvijek dodaje bilješke kao aktivne. Za izvoz arhiviranih koristite „Izvezi sve” u kartici Arhiva u Upravitelju bilješki.",
         "Import Complete": "Uvoz dovršen",
         "Import Failed": "Uvoz nije uspio",
         "Import — Limit Reached": "Uvoz — dosegnuto ograničenje",
-        "You have {} active note(s). The export file contains {} note(s).\n\nYou can import at most {} note(s).\n\nImport the first {} and skip the rest?":
-            "Imate {} aktivnih bilješki. Datoteka izvoza sadrži {} bilješki.\n\nMožete uvesti najviše {} bilješki.\n\nUvesti prvih {} i preskočiti ostatak?",
-        "Exported {} note(s) to:\n{}": "Izvezeno {} bilješki u:\n{}",
-        "Imported {} note(s) successfully.": "Uvezeno {} bilješki.",
         "Could not read export file:\n{}": "Datoteku izvoza nije moguće pročitati:\n{}",
         "You already have {} active notes — the maximum.\nMove some notes to Trash before importing.":
             "Već imate {} aktivnih bilješki — maksimum.\nPremjestite neke u smeće prije uvoza.",
-        "You already have 20 active notes — the maximum.\nMove some notes to Trash before importing.":
-            "Već imate 20 aktivnih bilješki — to je maksimum.\nPremjestite neke u smeće prije uvoza.",
 
         # ---- notifications ----
         "Sticky Notes — Reminder": "Sticky Notes — Podsjetnik",
@@ -1407,9 +1509,9 @@ _TRANSLATIONS = {
         "Adjust text & icon colour to note background":
             "Prilagodi boju teksta i ikona pozadini bilješke",
         "Dark notes get light icons and text automatically. Turn off to keep the classic dark ink.":
-            "Tamne bilješke automatski dobivaju svijetle ikone i tekst. Isključi za klasičnu tamnu tintu.",
+            "Tamne bilješke automatski dobivaju svijetle ikone i tekst. Isključite za klasičnu tamnu tintu.",
         "Auto-hide toolbar and header until you hover the note":
-            "Sakrij alatnu traku i zaglavlje dok ne pređeš mišem preko bilješke",
+            "Sakrij alatnu traku i zaglavlje dok ne pređete mišem preko bilješke",
         "Note border": "Obrub bilješke",
         "Off": "Isključeno",
         "Always": "Uvijek",
@@ -1420,15 +1522,12 @@ _TRANSLATIONS = {
         "A single click on the header keeps the controls up and lets you nudge the note with the arrow keys; click elsewhere to hide them again. "
         "Double-click a note's header to keep its controls open while you edit it; "
         "double-click again to hand that note back to auto-hide.":
-            "Bilješke u mirovanju prikazuju samo tekst; pređi mišem preko vrha bilješke da vratiš kontrole. "
-            "Jedan klik na zaglavlje drži kontrole otvorenima i omogućuje pomicanje bilješke strelicama; klik drugdje ih ponovno skrije. "
-            "Dvoklik na zaglavlje bilješke drži njezine kontrole otvorenima dok je uređuješ; "
-            "dvoklik ponovo vraća tu bilješku na automatsko skrivanje.",
+            "Bilješke u mirovanju prikazuju samo tekst; pređite mišem preko vrha bilješke da vratite kontrole. Jedan klik na zaglavlje drži kontrole otvorenima i omogućuje pomicanje bilješke strelicama; klik drugdje ih ponovno skrije. Dvoklik na zaglavlje bilješke drži njezine kontrole otvorenima dok je uređujete; ponovni dvoklik vraća tu bilješku na automatsko skrivanje.",
         "Code block": "Blok koda",
         "Inline code": "Inline kod",
         "Enable code blocks": "Omogući blokove koda",
         "Adds code-block { } and inline-code buttons to the toolbar, and enables their shortcuts (Ctrl+M for inline code, Ctrl+Shift+M for a code block). Niche — off by default.":
-            "Dodaje gumbe za blok koda { } i inline kod u alatnu traku te uključuje njihove prečice (Ctrl+M za inline kod, Ctrl+Shift+M za blok koda). Niche — isključeno po zadanom.",
+            "Dodaje gumbe za blok koda { } i inline kod u alatnu traku te uključuje njihove prečace (Ctrl+M za inline kod, Ctrl+Shift+M za blok koda). Rijetko potrebno — isključeno po zadanom.",
 
         # ---- settings: appearance (theme) ----
         "Appearance": "Izgled",
@@ -1440,17 +1539,16 @@ _TRANSLATIONS = {
         "Dark from": "Tamna od",
         "until": "do",
         "Auto switches to Dark between these times; the theme changes within a minute of each boundary. The tray's Toggle theme then lasts only until the next boundary.":
-            "Automatski prelazi na tamnu između ovih vremena; tema se mijenja unutar minute od granice. Toggle theme iz traya tada vrijedi samo do iduće granice.",
+            "Automatski prelazi na tamnu između ovih vremena; tema se mijenja unutar minute od svake granice. „Prebaci temu” iz trake tada vrijedi samo do iduće granice.",
         "Sets the look of the app's windows, menus and notes. Switching to Dark gives every note without its own dark colour a dark default; each note keeps separate colours for Light and Dark, so switching back restores the light one. Notes and the main windows recolour instantly; a few helper windows (About, the shortcut list, search) update the next time you open them — no restart needed.":
-            "Postavlja izgled prozora, izbornika i bilješki aplikacije. Prebacivanje na Tamnu daje svakoj bilješci bez vlastite tamne boje tamni default; svaka bilješka pamti zasebne boje za Svijetlu i Tamnu, pa povratak vraća svijetlu. Bilješke i glavni prozori preboje se odmah; nekoliko pomoćnih prozora (O aplikaciji, popis prečica, pretraga) osvježi se kad ih idući put otvoriš — bez ponovnog pokretanja.",
+            "Postavlja izgled prozora, izbornika i bilješki aplikacije. Prebacivanje na Tamnu daje svakoj bilješci bez vlastite tamne boje zadanu tamnu boju; svaka bilješka pamti zasebne boje za Svijetlu i Tamnu, pa povratak vraća svijetlu. Bilješke i glavni prozori preboje se odmah; nekoliko pomoćnih prozora (O programu, popis prečaca, pretraga) osvježi se kad ih idući put otvorite — bez ponovnog pokretanja.",
 
         # ---- settings: tray scroll ----
         "Scroll the tray icon to bring notes to front":
-            "Scroll na tray ikoni za bilješke naprijed",
+            "Kotačić miša na ikoni u traci diže bilješke naprijed",
         "Scroll up on the tray icon to raise your visible notes above "
         "other windows. Pinned notes are unaffected.":
-            "Scroll gore na tray ikoni diže vidljive bilješke iznad ostalih "
-            "prozora. Pinane bilješke ostaju netaknute.",
+            "Kotačić miša prema gore na ikoni u traci diže vidljive bilješke iznad ostalih prozora. Bilješke „Uvijek na vrhu” ostaju netaknute.",
 
         # ---- settings: Backup tab + restore dialogs ----
         "Backups": "Sigurnosne kopije",
@@ -1469,17 +1567,14 @@ _TRANSLATIONS = {
         "The 5 most recent backups. Restoring overwrites your current "
         "notes and cannot be undone — press \"Backup Now\" first if you "
         "want to keep them.":
-            "5 najnovijih sigurnosnih kopija. Vraćanje prepisuje trenutne bilješke i "
-            "ne može se poništiti — prvo pritisni „Napravi kopiju sada” ako ih želiš zadržati.",
+            "5 najnovijih sigurnosnih kopija. Vraćanje prepisuje trenutne bilješke i ne može se poništiti — prvo pritisnite „Napravi kopiju sada” ako ih želite zadržati.",
         "No backups yet.": "Još nema sigurnosnih kopija.",
         "(latest)": "(najnovija)",
         "Restore selected": "Vrati odabrano",
         "Replace your current notes with the backup from {}?\n\n"
         "This overwrites your current notes and cannot be undone. "
         "Use \"Backup Now\" first if you want to keep them.":
-            "Zamijeniti trenutne bilješke kopijom od {}?\n\n"
-            "Ovo prepisuje trenutne bilješke i ne može se poništiti. "
-            "Prvo koristi „Napravi kopiju sada” ako ih želiš zadržati.",
+            "Zamijeniti trenutne bilješke kopijom od {}?\n\nOvo prepisuje trenutne bilješke i ne može se poništiti. Prvo upotrijebite „Napravi kopiju sada” ako ih želite zadržati.",
         "Restore complete": "Vraćanje dovršeno",
         "Restore failed": "Vraćanje nije uspjelo",
         "Your notes were restored from the selected backup.":
@@ -1491,7 +1586,34 @@ _TRANSLATIONS = {
         # ---- keyboard shortcuts (tray + cheat-sheet) ----
         "Keyboard shortcuts…": "Tipkovnički prečaci…",
         "Keyboard shortcuts": "Tipkovnički prečaci",
-        "Turn these on or off in Settings.": "Uključi ili isključi u Postavkama.",
+
+        # ---- cheat-sheet rows and hints (review K-100) ----
+        "New note": "Nova bilješka",
+        "New note from clipboard": "Nova bilješka iz međuspremnika",
+        "Always on top": "Uvijek na vrhu",
+        "Lock / unlock": "Zaključaj / otključaj",
+        "Duplicate": "Udvostruči",
+        "Export…": "Izvezi…",
+        "Move to trash": "Premjesti u smeće",
+        "Move note": "Pomakni bilješku",
+        "Bold / Italic / Underline / Strikethrough": "Podebljano / kurziv / podcrtano / precrtano",
+        "Font size": "Veličina fonta",
+        "Move checklist item ↑ / ↓": "Pomakni stavku liste zadataka ↑ / ↓",
+        "Indent list / checklist item": "Uvuci stavku liste / liste zadataka",
+        "Outdent list / checklist item": "Smanji uvlaku stavke liste / liste zadataka",
+        "Exit code block": "Izađi iz bloka koda",
+        "Keyboard shortcuts (this window)": "Tipkovnički prečaci (ovaj prozor)",
+        "Close dialog / manager": "Zatvori dijalog / upravitelj",
+
+        # ---- F1 keycap names — as this language's texts name the keys (review K-111) ----
+        "Ctrl": "Ctrl",
+        "Shift": "Shift",
+        "Enter": "Enter",
+        "Click the note's header first": "Najprije kliknite zaglavlje bilješke",
+        "Makes it a sub-item of the one above": "Postaje podstavka one iznad",
+        "Plain Ctrl+V keeps the source formatting": "Obični Ctrl+V zadržava izvorno oblikovanje",
+        "Starts a plain line below; plain Enter stays in the block": "Započinje običan red ispod; obični Enter ostaje u bloku",
+        "Turn these on or off in Settings.": "Uključite ili isključite ih u Postavkama.",
         # ---- cheat-sheet tabs + section notes (translated via tr(title), so the
         # AST scan in test_i18n_hr_complete can't see them — that test checks the
         # shortcuts catalog explicitly instead) ----
@@ -1500,9 +1622,9 @@ _TRANSLATIONS = {
         "Code": "Kod",
         "Windows": "Prozori",
         "These act on the note you are using right now.":
-            "Ovo djeluje na bilješku koju trenutno koristiš.",
+            "Ovo djeluje na bilješku koju trenutno koristite.",
         "These only do anything while \"Enable code blocks\" is on (Settings → Note).":
-            "Ovo radi samo kad je uključeno „Enable code blocks\" (Postavke → Bilješka).",
+            "Ovo radi samo kad je uključeno „Omogući blokove koda” (Postavke → Bilješka).",
 
         # ---- export: PNG ----
         "Image (.png)": "Slika (.png)",
@@ -1515,6 +1637,10 @@ _TRANSLATIONS = {
 
         'OK': 'ОК',
         'Cancel': 'Отмена',
+
+        # ---- Yes/No on confirmation boxes — Qt's own labels aren't translated (review O-19) ----
+        "Yes": "Да",
+        "No": "Нет",
         'Save': 'Сохранить',
         'Close': 'Закрыть',
         'Apply': 'Применить',
@@ -1522,7 +1648,6 @@ _TRANSLATIONS = {
         'Set': 'Установить',
         'Refresh': 'Обновить',
         'Copy': 'Копировать',
-        'Copied': 'Скопировано',
         'New Note': 'Новая заметка',
         'Show All': 'Показать все',
         'Hide All': 'Скрыть все',
@@ -1537,6 +1662,13 @@ _TRANSLATIONS = {
         'Toggle Toolbar': 'Показать/скрыть панель инструментов',
         'Lock / Unlock': 'Заблокировать / разблокировать',
         'Hide Note': 'Скрыть заметку',
+
+        # ---- texts that had no tr() (review O-8, O-17) ----
+        "Show Note": "Показать заметку",
+        "Pick a Colour": "Выберите цвет",
+        "Export Notes": "Экспорт заметок",
+        "Import Notes": "Импорт заметок",
+        "JSON Files (*.json)": "Файлы JSON (*.json)",
         'Always on Top': 'Поверх всех окон',
         'Favorite': 'Избранное',
         'Add to Favorites': 'Добавить в избранное',
@@ -1546,7 +1678,6 @@ _TRANSLATIONS = {
         'Underline (Ctrl+U)': 'Подчёркнутый (Ctrl+U)',
         'Strikethrough (Ctrl+S)': 'Зачёркнутый (Ctrl+S)',
         'Bullet list': 'Маркированный список',
-        'Checklist': 'Список задач',
         'Checklist — Tab to indent, drag a box or Alt+↑/↓ to reorder': 'Список задач — Tab для отступа, перетащите флажок или Alt+↑/↓ для изменения порядка',
         'Checklist progress (done / total)': 'Прогресс списка (выполнено / всего)',
         'Increase font size': 'Увеличить размер шрифта',
@@ -1581,12 +1712,9 @@ _TRANSLATIONS = {
         'Reminder: {} — change…': 'Напоминание: {} — изменить…',
         'Current: ': 'Текущее: ',
         'Quick options:': 'Быстрые варианты:',
-        'Or a specific time:': 'Или конкретное время:',
         'Or a specific date and time:': 'Или конкретная дата и время:',
         'Date': 'Дата',
         'Time': 'Время',
-        'In 1 min': 'Через 1 мин',
-        'In 5 min': 'Через 5 мин',
         'In 10 min': 'Через 10 мин',
         'In 30 min': 'Через 30 мин',
         'In 1 hour': 'Через 1 час',
@@ -1610,14 +1738,25 @@ _TRANSLATIONS = {
         'Search Notes…': 'Поиск заметок…',
         'No matching notes': 'Нет подходящих заметок',
         'Global shortcut for searching notes': 'Глобальное сочетание клавиш для поиска заметок',
-        'Scroll on tray icon to raise/lower notes': 'Прокрутка на значке в трее поднимает/опускает заметки',
-        'Scroll up = bring visible notes to front; scroll down = send them behind other windows. Pinned notes are left alone.': 'Прокрутка вверх = вывести видимые заметки на передний план; прокрутка вниз = отправить их за другие окна. Закреплённые заметки не затрагиваются.',
-        'Press {} anywhere to open the search palette. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.': 'Нажмите {} в любом месте, чтобы открыть панель поиска. Измените сочетание в GNOME Settings → Keyboard → Custom Shortcuts.',
+        'Press {} anywhere to open the search palette. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.': "Нажмите {} в любом месте, чтобы открыть панель поиска. Измените сочетание в Параметрах GNOME → Клавиатура → Пользовательские комбинации клавиш.",
         'Registers a GNOME shortcut ({}) to open a search box for finding a note from anywhere.': 'Регистрирует сочетание клавиш GNOME ({}) для открытия поля поиска заметок из любого места.',
         'Restore': 'Восстановить',
+
+        # ---- counts as 'label: number' — no plural agreement needed (review K-107) ----
+        "Active: {} · Archived: {} · Trash: {}": "Активные: {} · В архиве: {} · В корзине: {}",
+        "Matches: {}": "Совпадений: {}",
+        "Notes exported: {}\nSaved to:\n{}": "Экспортировано заметок: {}\nСохранено в:\n{}",
+        "Notes imported: {}": "Импортировано заметок: {}",
+        "Restored: {}. Not restored: {} — the active limit ({}) was reached.": "Восстановлено: {}. Не восстановлено: {} — достигнут лимит активных ({}).",
+        "Permanently delete all notes in Trash ({})?\nThis cannot be undone.": "Удалить навсегда все заметки в корзине ({})?\nЭто действие нельзя отменить.",
+        "Active notes: {}. Notes in the export file: {}.\n\nOnly {} more can be imported. Import those and skip the rest?": "Активных заметок: {}. Заметок в файле экспорта: {}.\n\nМожно импортировать ещё только {}. Импортировать их и пропустить остальные?",
+        "Notes in \"{name}\" that could not be opened: {count}. They were kept in the file unchanged, so nothing was lost.": "Не удалось открыть заметки из «{name}»: {count}. Они сохранены в файле без изменений, ничего не потеряно.",
         'Delete permanently': 'Удалить навсегда',
         'Active': 'Активные',
         'Archive': 'Архив',
+
+        # ---- archive ACTION (verb) — 'Archive' above is the Manager tab noun (review K-104) ----
+        "Archive Note": "Архивировать заметку",
         'Trash': 'Корзина',
         'Active ({})': 'Активные ({})',
         'Active ({}/{})': 'Активные ({}/{})',
@@ -1625,35 +1764,28 @@ _TRANSLATIONS = {
         'Archive ({}/{})': 'Архив ({}/{})',
         'Trash ({})': 'Корзина ({})',
         'Trash ({}/{})': 'Корзина ({}/{})',
-        '{} matches': '{} совпадений',
-        '{} active · {} in trash': '{} активных · {} в корзине',
-        '{} active · {} archived · {} in trash': '{} активных · {} в архиве · {} в корзине',
         'Archive Full': 'Архив заполнен',
         'Active Full': 'Активные заполнены',
         'Partly Restored': 'Частично восстановлено',
         'Archive is full ({} notes).\nRemove something from the Archive first.': 'Архив заполнен ({} заметок).\nСначала удалите что-нибудь из архива.',
         'You already have {} active notes — the maximum.\nArchive or delete one first.': 'У вас уже есть {} активных заметок — это максимум.\nСначала архивируйте или удалите одну.',
         'You already have {} active notes — the maximum.': 'У вас уже есть {} активных заметок — это максимум.',
-        'Restored {} note(s). {} could not be restored — the active limit ({}) was reached.': 'Восстановлено {} заметок. {} не удалось восстановить — достигнут лимит активных ({}).',
-        'Permanently delete all {} note(s) in Trash?\nThis cannot be undone.': 'Безвозвратно удалить все {} заметок в корзине?\nЭто действие нельзя отменить.',
         'Start automatically on login': 'Запускать автоматически при входе',
         'Creates an autostart entry in ~/.config/autostart/': 'Создаёт запись автозапуска в ~/.config/autostart/',
         'Requires GNOME (gsettings). Bind a shortcut manually instead.': 'Требуется GNOME (gsettings). Вместо этого назначьте сочетание клавиш вручную.',
         'Global shortcut for new note': 'Глобальное сочетание клавиш для новой заметки',
         'Global shortcut for new note from clipboard': 'Глобальное сочетание клавиш для заметки из буфера обмена',
-        'Press {} anywhere to create a new note. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.': 'Нажмите {} в любом месте, чтобы создать новую заметку. Измените сочетание в GNOME Settings → Keyboard → Custom Shortcuts.',
-        'Press {} anywhere to create a note from the clipboard. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.': 'Нажмите {} в любом месте, чтобы создать заметку из буфера обмена. Измените сочетание в GNOME Settings → Keyboard → Custom Shortcuts.',
+        'Press {} anywhere to create a new note. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.': "Нажмите {} в любом месте, чтобы создать новую заметку. Измените сочетание в Параметрах GNOME → Клавиатура → Пользовательские комбинации клавиш.",
+        'Press {} anywhere to create a note from the clipboard. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.': "Нажмите {} в любом месте, чтобы создать заметку из буфера обмена. Измените сочетание в Параметрах GNOME → Клавиатура → Пользовательские комбинации клавиш.",
         'Registers a GNOME shortcut ({}) to create a new note.': 'Регистрирует сочетание клавиш GNOME ({}) для создания новой заметки.',
         'Registers a GNOME shortcut ({}) to create a note pre-filled with the clipboard contents.': 'Регистрирует сочетание клавиш GNOME ({}) для создания заметки с содержимым буфера обмена.',
         'UI Scale': 'Масштаб интерфейса',
-        'Scales UI text and note content (100%–200%)': 'Масштабирует текст интерфейса и содержимое заметок (100%–200%)',
         'Scales the whole interface, text and icons (100%–200%).': 'Масштабирует весь интерфейс, текст и значки (100%–200%).',
         'Restart Sticky Notes to apply the new scale.': 'Перезапустите Sticky Notes, чтобы применить новый масштаб.',
         'Restart now': 'Перезапустить сейчас',
         'Default font size': 'Размер шрифта по умолчанию',
         'Choose Font': 'Выбрать шрифт',
         'Search fonts…': 'Поиск шрифтов…',
-        'Apply Font to New Notes': 'Применить шрифт к новым заметкам',
         'Apply to New Notes': 'Применить к новым заметкам',
         'Note': 'Заметка',
         'Default size for new notes': 'Размер новых заметок по умолчанию',
@@ -1670,17 +1802,16 @@ _TRANSLATIONS = {
         '8 hours': '8 часов',
         '12 hours': '12 часов',
         '24 hours': '24 часа',
+        'Disabled': 'Отключено',  # backup interval off (K-116)
         'Backup Now': 'Создать копию сейчас',
         'Last backup: {}': 'Последняя копия: {}',
         'No backup yet': 'Копий ещё нет',
         'Restore from Backup': 'Восстановить из копии',
         'Notes recovery': 'Восстановление заметок',
         'Some data files could not be read.': 'Некоторые файлы данных не удалось прочитать.',
-        '"{name}" could not be read and was restored from its backup.': '«{name}» не удалось прочитать, и она восстановлена из резервной копии.',
         '"{name}" could not be read and no valid backup was found.': '«{name}» не удалось прочитать, и подходящая резервная копия не найдена.',
         'The damaged file was kept as "{kept}".': 'Повреждённый файл сохранён как «{kept}».',
         'The damaged file was kept as "{kept}" so no data was overwritten.': 'Повреждённый файл сохранён как «{kept}», поэтому данные не были перезаписаны.',
-        'Restore notes from backup dated:\n{}\n\n⚠  Current notes will be replaced!': 'Восстановить заметки из копии от:\n{}\n\n⚠  Текущие заметки будут заменены!',
         'EXPORT / IMPORT': 'ЭКСПОРТ / ИМПОРТ',
         'Export to JSON…': 'Экспорт в JSON…',
         'Import from JSON…': 'Импорт из JSON…',
@@ -1688,7 +1819,6 @@ _TRANSLATIONS = {
         'Language changes apply after restart.': 'Изменение языка применяется после перезапуска.',
         'General': 'Общие',
         'Backup': 'Резервные копии',
-        'Snapping': 'Привязка',
         'Snapping && Tray': 'Привязка && трей',
         'Tray': 'Трей',
         'Snap to grid': 'Привязка к сетке',
@@ -1706,23 +1836,17 @@ _TRANSLATIONS = {
         'Buy me a coffee': 'Угостить меня кофе',
         'Limit Reached': 'Достигнут лимит',
         'Maximum of {} active notes reached.\nArchive or move some notes to Trash before creating new ones.': 'Достигнут максимум в {} активных заметок.\nАрхивируйте или переместите некоторые в корзину перед созданием новых.',
-        'Maximum of 20 active notes reached.\nMove some notes to Trash before creating new ones.': 'Достигнут максимум в 20 активных заметок.\nПереместите некоторые в корзину перед созданием новых.',
         'Export Complete': 'Экспорт завершён',
         'Export All': 'Экспортировать все',
         'Export': 'Экспорт',
         'There are no archived notes to export.': 'Нет архивных заметок для экспорта.',
         'Export all archived notes to a JSON file.': 'Экспортировать все архивные заметки в файл JSON.',
-        'Backup saves local “.bak” copies of ALL your notes (active, archived and trash), kept next to your data on this computer. Restore brings all three back.': 'Резервное копирование сохраняет локальные копии «.bak» ВСЕХ ваших заметок (активные, архивные и корзина) рядом с вашими данными на этом компьютере. Восстановление возвращает все три категории.',
         "Export writes a portable JSON file of your ACTIVE notes (to move to another computer or re-import). Import always brings notes in as active. To export archived notes, use “Export All” in the Manager's Archive tab.": 'Экспорт создаёт переносимый файл JSON с вашими АКТИВНЫМИ заметками (для переноса на другой компьютер или повторного импорта). Импорт всегда добавляет заметки как активные. Чтобы экспортировать архивные заметки, используйте «Экспортировать все» на вкладке «Архив» в менеджере.',
         'Import Complete': 'Импорт завершён',
         'Import Failed': 'Импорт не удался',
         'Import — Limit Reached': 'Импорт — достигнут лимит',
-        'You have {} active note(s). The export file contains {} note(s).\n\nYou can import at most {} note(s).\n\nImport the first {} and skip the rest?': 'У вас {} активных заметок. Файл экспорта содержит {} заметок.\n\nВы можете импортировать не более {} заметок.\n\nИмпортировать первые {} и пропустить остальные?',
-        'Exported {} note(s) to:\n{}': 'Экспортировано {} заметок в:\n{}',
-        'Imported {} note(s) successfully.': 'Успешно импортировано {} заметок.',
         'Could not read export file:\n{}': 'Не удалось прочитать файл экспорта:\n{}',
         'You already have {} active notes — the maximum.\nMove some notes to Trash before importing.': 'У вас уже есть {} активных заметок — это максимум.\nПеред импортом переместите некоторые в корзину.',
-        'You already have 20 active notes — the maximum.\nMove some notes to Trash before importing.': 'У вас уже есть 20 активных заметок — это максимум.\nПеред импортом переместите некоторые в корзину.',
         'Sticky Notes — Reminder': 'Sticky Notes — Напоминание',
         'Snooze 10 min': 'Отложить на 10 мин',
         'Adjust text & icon colour to note background': 'Подстраивать цвет текста и значков под фон заметки',
@@ -1766,6 +1890,33 @@ _TRANSLATIONS = {
         '"{name}" could not be read and was restored from the backup of {when}.': '«{name}» не удалось прочитать, и она восстановлена из резервной копии от {when}.',
         'Keyboard shortcuts…': 'Сочетания клавиш…',
         'Keyboard shortcuts': 'Сочетания клавиш',
+
+        # ---- cheat-sheet rows and hints (review K-100) ----
+        "New note": "Новая заметка",
+        "New note from clipboard": "Новая заметка из буфера обмена",
+        "Always on top": "Поверх всех окон",
+        "Lock / unlock": "Заблокировать / разблокировать",
+        "Duplicate": "Дублировать",
+        "Export…": "Экспорт…",
+        "Move to trash": "Переместить в корзину",
+        "Move note": "Переместить заметку",
+        "Bold / Italic / Underline / Strikethrough": "Жирный / Курсив / Подчёркнутый / Зачёркнутый",
+        "Font size": "Размер шрифта",
+        "Move checklist item ↑ / ↓": "Переместить пункт списка задач ↑ / ↓",
+        "Indent list / checklist item": "Увеличить отступ пункта списка / списка задач",
+        "Outdent list / checklist item": "Уменьшить отступ пункта списка / списка задач",
+        "Exit code block": "Выйти из блока кода",
+        "Keyboard shortcuts (this window)": "Сочетания клавиш (это окно)",
+        "Close dialog / manager": "Закрыть диалог / менеджер",
+
+        # ---- F1 keycap names — as this language's texts name the keys (review K-111) ----
+        "Ctrl": "Ctrl",
+        "Shift": "Shift",
+        "Enter": "Enter",
+        "Click the note's header first": "Сначала щёлкните по заголовку заметки",
+        "Makes it a sub-item of the one above": "Делает его подпунктом пункта выше",
+        "Plain Ctrl+V keeps the source formatting": "Обычное Ctrl+V сохраняет исходное форматирование",
+        "Starts a plain line below; plain Enter stays in the block": "Начинает обычную строку ниже; обычный Enter остаётся в блоке",
         'Turn these on or off in Settings.': 'Включите или отключите их в настройках.',
         'Global': 'Общие',
         'Text & lists': 'Текст и списки',
@@ -1784,6 +1935,10 @@ _TRANSLATIONS = {
 
         'OK': '确定',
         'Cancel': '取消',
+
+        # ---- Yes/No on confirmation boxes — Qt's own labels aren't translated (review O-19) ----
+        "Yes": "是",
+        "No": "否",
         'Save': '保存',
         'Close': '关闭',
         'Apply': '应用',
@@ -1791,7 +1946,6 @@ _TRANSLATIONS = {
         'Set': '设置',
         'Refresh': '刷新',
         'Copy': '复制',
-        'Copied': '已复制',
         'New Note': '新建便签',
         'Show All': '显示全部',
         'Hide All': '隐藏全部',
@@ -1806,6 +1960,13 @@ _TRANSLATIONS = {
         'Toggle Toolbar': '显示/隐藏工具栏',
         'Lock / Unlock': '锁定 / 解锁',
         'Hide Note': '隐藏便签',
+
+        # ---- texts that had no tr() (review O-8, O-17) ----
+        "Show Note": "显示便签",
+        "Pick a Colour": "选择颜色",
+        "Export Notes": "导出便签",
+        "Import Notes": "导入便签",
+        "JSON Files (*.json)": "JSON 文件 (*.json)",
         'Always on Top': '始终置顶',
         'Favorite': '收藏',
         'Add to Favorites': '添加到收藏',
@@ -1815,7 +1976,6 @@ _TRANSLATIONS = {
         'Underline (Ctrl+U)': '下划线 (Ctrl+U)',
         'Strikethrough (Ctrl+S)': '删除线 (Ctrl+S)',
         'Bullet list': '项目符号列表',
-        'Checklist': '清单列表',
         'Checklist — Tab to indent, drag a box or Alt+↑/↓ to reorder': '清单列表 — 按 Tab 缩进，拖动方框或按 Alt+↑/↓ 重新排序',
         'Checklist progress (done / total)': '清单进度（已完成 / 总数）',
         'Increase font size': '增大字号',
@@ -1850,12 +2010,9 @@ _TRANSLATIONS = {
         'Reminder: {} — change…': '提醒：{} — 更改…',
         'Current: ': '当前：',
         'Quick options:': '快捷选项：',
-        'Or a specific time:': '或指定时间：',
         'Or a specific date and time:': '或指定日期和时间：',
         'Date': '日期',
         'Time': '时间',
-        'In 1 min': '1 分钟后',
-        'In 5 min': '5 分钟后',
         'In 10 min': '10 分钟后',
         'In 30 min': '30 分钟后',
         'In 1 hour': '1 小时后',
@@ -1879,14 +2036,25 @@ _TRANSLATIONS = {
         'Search Notes…': '搜索便签…',
         'No matching notes': '没有匹配的便签',
         'Global shortcut for searching notes': '搜索便签的全局快捷键',
-        'Scroll on tray icon to raise/lower notes': '在托盘图标上滚动以置顶/置后便签',
-        'Scroll up = bring visible notes to front; scroll down = send them behind other windows. Pinned notes are left alone.': '向上滚动会将可见便签置于最前；向下滚动会将其移到其他窗口后面。置顶便签不受影响。',
         'Press {} anywhere to open the search palette. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.': '在任意位置按 {} 即可打开搜索面板。可在 GNOME 设置 → 键盘 → 自定义快捷键中重新绑定。',
         'Registers a GNOME shortcut ({}) to open a search box for finding a note from anywhere.': '注册一个 GNOME 快捷键（{}），可在任意位置打开搜索框查找便签。',
         'Restore': '恢复',
+
+        # ---- counts as 'label: number' — no plural agreement needed (review K-107) ----
+        "Active: {} · Archived: {} · Trash: {}": "活动：{} · 已归档：{} · 回收站：{}",
+        "Matches: {}": "匹配：{}",
+        "Notes exported: {}\nSaved to:\n{}": "已导出便签：{}\n保存到：\n{}",
+        "Notes imported: {}": "已导入便签：{}",
+        "Restored: {}. Not restored: {} — the active limit ({}) was reached.": "已恢复：{}。未恢复：{}——已达到活动上限（{}）。",
+        "Permanently delete all notes in Trash ({})?\nThis cannot be undone.": "永久删除回收站中的所有便签（{}）？\n此操作无法撤销。",
+        "Active notes: {}. Notes in the export file: {}.\n\nOnly {} more can be imported. Import those and skip the rest?": "活动便签：{}。导出文件中的便签：{}。\n\n最多还能导入 {} 条。是否导入这些并跳过其余部分？",
+        "Notes in \"{name}\" that could not be opened: {count}. They were kept in the file unchanged, so nothing was lost.": "“{name}” 中无法打开的便签：{count}。它们已原样保留在文件中，没有丢失任何内容。",
         'Delete permanently': '永久删除',
         'Active': '活动',
         'Archive': '归档',
+
+        # ---- archive ACTION (verb) — 'Archive' above is the Manager tab noun (review K-104) ----
+        "Archive Note": "归档便签",
         'Trash': '回收站',
         'Active ({})': '活动 ({})',
         'Active ({}/{})': '活动 ({}/{})',
@@ -1894,17 +2062,12 @@ _TRANSLATIONS = {
         'Archive ({}/{})': '归档 ({}/{})',
         'Trash ({})': '回收站 ({})',
         'Trash ({}/{})': '回收站 ({}/{})',
-        '{} matches': '{} 个匹配项',
-        '{} active · {} in trash': '{} 个活动 · {} 个在回收站',
-        '{} active · {} archived · {} in trash': '{} 个活动 · {} 个已归档 · {} 个在回收站',
         'Archive Full': '归档已满',
         'Active Full': '活动已满',
         'Partly Restored': '部分已恢复',
         'Archive is full ({} notes).\nRemove something from the Archive first.': '归档已满（{} 条便签）。\n请先从归档中移除一些内容。',
         'You already have {} active notes — the maximum.\nArchive or delete one first.': '你已经有 {} 条活动便签——已达上限。\n请先归档或删除一条。',
         'You already have {} active notes — the maximum.': '你已经有 {} 条活动便签——已达上限。',
-        'Restored {} note(s). {} could not be restored — the active limit ({}) was reached.': '已恢复 {} 条便签。{} 条无法恢复——已达到活动上限（{}）。',
-        'Permanently delete all {} note(s) in Trash?\nThis cannot be undone.': '永久删除回收站中的全部 {} 条便签？\n此操作无法撤销。',
         'Start automatically on login': '登录时自动启动',
         'Creates an autostart entry in ~/.config/autostart/': '在 ~/.config/autostart/ 中创建自动启动项',
         'Requires GNOME (gsettings). Bind a shortcut manually instead.': '需要 GNOME（gsettings）。请改为手动绑定快捷键。',
@@ -1915,14 +2078,12 @@ _TRANSLATIONS = {
         'Registers a GNOME shortcut ({}) to create a new note.': '注册一个 GNOME 快捷键（{}）用于新建便签。',
         'Registers a GNOME shortcut ({}) to create a note pre-filled with the clipboard contents.': '注册一个 GNOME 快捷键（{}），用于创建预填剪贴板内容的便签。',
         'UI Scale': '界面缩放',
-        'Scales UI text and note content (100%–200%)': '缩放界面文字和便签内容（100%–200%）',
         'Scales the whole interface, text and icons (100%–200%).': '缩放整个界面、文字和图标（100%–200%）。',
         'Restart Sticky Notes to apply the new scale.': '重启 Sticky Notes 以应用新的缩放比例。',
         'Restart now': '立即重启',
         'Default font size': '默认字号',
         'Choose Font': '选择字体',
         'Search fonts…': '搜索字体…',
-        'Apply Font to New Notes': '将字体应用到新便签',
         'Apply to New Notes': '应用到新便签',
         'Note': '便签',
         'Default size for new notes': '新便签的默认大小',
@@ -1939,17 +2100,16 @@ _TRANSLATIONS = {
         '8 hours': '8 小时',
         '12 hours': '12 小时',
         '24 hours': '24 小时',
+        'Disabled': '已关闭',  # backup interval off (K-116)
         'Backup Now': '立即备份',
         'Last backup: {}': '上次备份：{}',
         'No backup yet': '尚无备份',
         'Restore from Backup': '从备份恢复',
         'Notes recovery': '便签恢复',
         'Some data files could not be read.': '部分数据文件无法读取。',
-        '"{name}" could not be read and was restored from its backup.': '“{name}” 无法读取，已从其备份中恢复。',
         '"{name}" could not be read and no valid backup was found.': '“{name}” 无法读取，且未找到有效备份。',
         'The damaged file was kept as "{kept}".': '损坏的文件已保留为 “{kept}”。',
         'The damaged file was kept as "{kept}" so no data was overwritten.': '损坏的文件已保留为 “{kept}”，因此没有数据被覆盖。',
-        'Restore notes from backup dated:\n{}\n\n⚠  Current notes will be replaced!': '从以下日期的备份恢复便签：\n{}\n\n⚠  当前便签将被替换！',
         'EXPORT / IMPORT': '导出 / 导入',
         'Export to JSON…': '导出为 JSON…',
         'Import from JSON…': '从 JSON 导入…',
@@ -1957,7 +2117,6 @@ _TRANSLATIONS = {
         'Language changes apply after restart.': '语言更改将在重启后生效。',
         'General': '常规',
         'Backup': '备份',
-        'Snapping': '吸附',
         'Snapping && Tray': '吸附 && 托盘',
         'Tray': '托盘',
         'Snap to grid': '吸附到网格',
@@ -1975,23 +2134,17 @@ _TRANSLATIONS = {
         'Buy me a coffee': '请我喝杯咖啡',
         'Limit Reached': '已达上限',
         'Maximum of {} active notes reached.\nArchive or move some notes to Trash before creating new ones.': '已达到最多 {} 条活动便签的上限。\n请先归档或将部分便签移至回收站，再创建新便签。',
-        'Maximum of 20 active notes reached.\nMove some notes to Trash before creating new ones.': '已达到最多 20 条活动便签的上限。\n请先将部分便签移至回收站，再创建新便签。',
         'Export Complete': '导出完成',
         'Export All': '导出全部',
         'Export': '导出',
         'There are no archived notes to export.': '没有可导出的归档便签。',
         'Export all archived notes to a JSON file.': '将所有归档便签导出为 JSON 文件。',
-        'Backup saves local “.bak” copies of ALL your notes (active, archived and trash), kept next to your data on this computer. Restore brings all three back.': '备份会在本机数据旁保存所有便签（活动、归档和回收站）的本地“.bak”副本。恢复会将这三类便签全部找回。',
         "Export writes a portable JSON file of your ACTIVE notes (to move to another computer or re-import). Import always brings notes in as active. To export archived notes, use “Export All” in the Manager's Archive tab.": '导出会为你的活动便签生成一个可移植的 JSON 文件（用于转移到其他电脑或重新导入）。导入时始终会将便签作为活动便签导入。要导出归档便签，请使用管理器归档标签页中的“导出全部”。',
         'Import Complete': '导入完成',
         'Import Failed': '导入失败',
         'Import — Limit Reached': '导入 — 已达上限',
-        'You have {} active note(s). The export file contains {} note(s).\n\nYou can import at most {} note(s).\n\nImport the first {} and skip the rest?': '你目前有 {} 条活动便签。导出文件包含 {} 条便签。\n\n最多可导入 {} 条便签。\n\n是否导入前 {} 条并跳过其余部分？',
-        'Exported {} note(s) to:\n{}': '已将 {} 条便签导出到：\n{}',
-        'Imported {} note(s) successfully.': '已成功导入 {} 条便签。',
         'Could not read export file:\n{}': '无法读取导出文件：\n{}',
         'You already have {} active notes — the maximum.\nMove some notes to Trash before importing.': '你已经有 {} 条活动便签——已达上限。\n请先将部分便签移至回收站，再导入。',
-        'You already have 20 active notes — the maximum.\nMove some notes to Trash before importing.': '你已经有 20 条活动便签——已达上限。\n请先将部分便签移至回收站，再导入。',
         'Sticky Notes — Reminder': 'Sticky Notes — 提醒',
         'Snooze 10 min': '延迟 10 分钟',
         'Adjust text & icon colour to note background': '根据便签背景调整文字和图标颜色',
@@ -2035,6 +2188,33 @@ _TRANSLATIONS = {
         '"{name}" could not be read and was restored from the backup of {when}.': '“{name}” 无法读取，已从 {when} 的备份中恢复。',
         'Keyboard shortcuts…': '键盘快捷键…',
         'Keyboard shortcuts': '键盘快捷键',
+
+        # ---- cheat-sheet rows and hints (review K-100) ----
+        "New note": "新建便签",
+        "New note from clipboard": "从剪贴板新建便签",
+        "Always on top": "始终置顶",
+        "Lock / unlock": "锁定 / 解锁",
+        "Duplicate": "创建副本",
+        "Export…": "导出…",
+        "Move to trash": "移到回收站",
+        "Move note": "移动便签",
+        "Bold / Italic / Underline / Strikethrough": "粗体 / 斜体 / 下划线 / 删除线",
+        "Font size": "字号",
+        "Move checklist item ↑ / ↓": "移动清单项 ↑ / ↓",
+        "Indent list / checklist item": "缩进列表 / 清单项",
+        "Outdent list / checklist item": "取消缩进列表 / 清单项",
+        "Exit code block": "退出代码块",
+        "Keyboard shortcuts (this window)": "键盘快捷键（本窗口）",
+        "Close dialog / manager": "关闭对话框 / 管理器",
+
+        # ---- F1 keycap names — as this language's texts name the keys (review K-111) ----
+        "Ctrl": "Ctrl",
+        "Shift": "Shift",
+        "Enter": "Enter",
+        "Click the note's header first": "请先点击便签标题栏",
+        "Makes it a sub-item of the one above": "使其成为上一项的子项",
+        "Plain Ctrl+V keeps the source formatting": "普通 Ctrl+V 会保留原格式",
+        "Starts a plain line below; plain Enter stays in the block": "在下方开始普通行；普通 Enter 仍留在代码块中",
         'Turn these on or off in Settings.': '可在设置中开启或关闭这些功能。',
         'Global': '全局',
         'Text & lists': '文本与列表',
@@ -2042,7 +2222,7 @@ _TRANSLATIONS = {
         'Windows': '窗口',
         'These act on the note you are using right now.': '这些操作作用于你当前正在使用的便签。',
         'These only do anything while "Enable code blocks" is on (Settings → Note).': '这些操作仅在开启“启用代码块”时才有效（设置 → 便签）。',
-        'Image (.png)': 'Image (.png)',
+        'Image (.png)': "图片 (.png)",
         'PNG image (*.png)': 'PNG 图片 (*.png)',
     },
     "pt": {
@@ -2053,6 +2233,10 @@ _TRANSLATIONS = {
         # ---- generic actions / buttons ----
         "OK": "OK",
         "Cancel": "Cancelar",
+
+        # ---- Yes/No on confirmation boxes — Qt's own labels aren't translated (review O-19) ----
+        "Yes": "Sim",
+        "No": "Não",
         "Save": "Salvar",
         "Close": "Fechar",
         "Apply": "Aplicar",
@@ -2060,7 +2244,6 @@ _TRANSLATIONS = {
         "Set": "Definir",
         "Refresh": "Atualizar",
         "Copy": "Copiar",
-        "Copied": "Copiado",
 
         # ---- tray menu ----
         "New Note": "Nova nota",
@@ -2079,6 +2262,13 @@ _TRANSLATIONS = {
         "Toggle Toolbar": "Mostrar/ocultar barra de ferramentas",
         "Lock / Unlock": "Bloquear / desbloquear",
         "Hide Note": "Ocultar nota",
+
+        # ---- texts that had no tr() (review O-8, O-17) ----
+        "Show Note": "Mostrar nota",
+        "Pick a Colour": "Escolher uma cor",
+        "Export Notes": "Exportar notas",
+        "Import Notes": "Importar notas",
+        "JSON Files (*.json)": "Arquivos JSON (*.json)",
         "Always on Top": "Sempre no topo",
         "Favorite": "Favorito",
         "Add to Favorites": "Adicionar aos favoritos",
@@ -2088,7 +2278,6 @@ _TRANSLATIONS = {
         "Underline (Ctrl+U)": "Sublinhado (Ctrl+U)",
         "Strikethrough (Ctrl+S)": "Tachado (Ctrl+S)",
         "Bullet list": "Lista com marcadores",
-        "Checklist": "Lista de tarefas",
         "Checklist — Tab to indent, drag a box or Alt+↑/↓ to reorder":
             "Lista de tarefas — Tab para recuar, arraste uma caixa ou Alt+↑/↓ para reordenar",
         "Checklist progress (done / total)": "Progresso da lista (concluído / total)",
@@ -2133,12 +2322,9 @@ _TRANSLATIONS = {
         "Reminder: {} — change…": "Lembrete: {} — alterar…",
         "Current: ": "Atual: ",
         "Quick options:": "Opções rápidas:",
-        "Or a specific time:": "Ou um horário específico:",
         "Or a specific date and time:": "Ou uma data e horário específicos:",
         "Date": "Data",
         "Time": "Hora",
-        "In 1 min": "Em 1 min",
-        "In 5 min": "Em 5 min",
         "In 10 min": "Em 10 min",
         "In 30 min": "Em 30 min",
         "In 1 hour": "Em 1 hora",
@@ -2166,18 +2352,27 @@ _TRANSLATIONS = {
         "Search Notes…": "Buscar notas…",
         "No matching notes": "Nenhuma nota encontrada",
         "Global shortcut for searching notes": "Atalho global para buscar notas",
-        "Scroll on tray icon to raise/lower notes":
-            "Rolar sobre o ícone da bandeja para trazer/enviar notas",
-        "Scroll up = bring visible notes to front; scroll down = send them behind other windows. Pinned notes are left alone.":
-            "Rolar para cima = traz as notas visíveis para frente; rolar para baixo = envia-as para trás de outras janelas. Notas fixadas não são afetadas.",
         "Press {} anywhere to open the search palette. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.":
             "Pressione {} em qualquer lugar para abrir a busca. Altere o atalho em Configurações do GNOME → Teclado → Atalhos personalizados.",
         "Registers a GNOME shortcut ({}) to open a search box for finding a note from anywhere.":
             "Registra um atalho do GNOME ({}) para abrir uma caixa de busca de notas de qualquer lugar.",
         "Restore": "Restaurar",
+
+        # ---- counts as 'label: number' — no plural agreement needed (review K-107) ----
+        "Active: {} · Archived: {} · Trash: {}": "Ativas: {} · Arquivadas: {} · Lixeira: {}",
+        "Matches: {}": "Correspondências: {}",
+        "Notes exported: {}\nSaved to:\n{}": "Notas exportadas: {}\nSalvo em:\n{}",
+        "Notes imported: {}": "Notas importadas: {}",
+        "Restored: {}. Not restored: {} — the active limit ({}) was reached.": "Restauradas: {}. Não restauradas: {} — o limite de notas ativas ({}) foi atingido.",
+        "Permanently delete all notes in Trash ({})?\nThis cannot be undone.": "Excluir permanentemente todas as notas da lixeira ({})?\nIsso não pode ser desfeito.",
+        "Active notes: {}. Notes in the export file: {}.\n\nOnly {} more can be imported. Import those and skip the rest?": "Notas ativas: {}. Notas no arquivo de exportação: {}.\n\nSó é possível importar mais {}. Importar essas e ignorar o restante?",
+        "Notes in \"{name}\" that could not be opened: {count}. They were kept in the file unchanged, so nothing was lost.": "Notas em \"{name}\" que não puderam ser abertas: {count}. Elas foram mantidas sem alterações no arquivo, então nada foi perdido.",
         "Delete permanently": "Excluir permanentemente",
         "Active": "Ativas",
         "Archive": "Arquivo",
+
+        # ---- archive ACTION (verb) — 'Archive' above is the Manager tab noun (review K-104) ----
+        "Archive Note": "Arquivar nota",
         "Trash": "Lixeira",
         "Active ({})": "Ativas ({})",
         "Active ({}/{})": "Ativas ({}/{})",
@@ -2185,9 +2380,6 @@ _TRANSLATIONS = {
         "Archive ({}/{})": "Arquivo ({}/{})",
         "Trash ({})": "Lixeira ({})",
         "Trash ({}/{})": "Lixeira ({}/{})",
-        "{} matches": "{} correspondências",
-        "{} active · {} in trash": "{} ativas · {} na lixeira",
-        "{} active · {} archived · {} in trash": "{} ativas · {} arquivadas · {} na lixeira",
         "Archive Full": "Arquivo cheio",
         "Active Full": "Ativas no limite",
         "Partly Restored": "Restaurado parcialmente",
@@ -2197,10 +2389,6 @@ _TRANSLATIONS = {
             "Você já tem {} notas ativas — o máximo.\nArquive ou exclua uma primeiro.",
         "You already have {} active notes — the maximum.":
             "Você já tem {} notas ativas — o máximo.",
-        "Restored {} note(s). {} could not be restored — the active limit ({}) was reached.":
-            "{} nota(s) restaurada(s). {} não puderam ser restauradas — o limite de ativas ({}) foi atingido.",
-        "Permanently delete all {} note(s) in Trash?\nThis cannot be undone.":
-            "Excluir permanentemente todas as {} nota(s) na lixeira?\nEsta ação não pode ser desfeita.",
 
         # ---- settings dialog ----
         "Start automatically on login": "Iniciar automaticamente ao entrar",
@@ -2220,8 +2408,6 @@ _TRANSLATIONS = {
         "Registers a GNOME shortcut ({}) to create a note pre-filled with the clipboard contents.":
             "Registra um atalho do GNOME ({}) para criar uma nota preenchida com o conteúdo da área de transferência.",
         "UI Scale": "Escala da interface",
-        "Scales UI text and note content (100%–200%)":
-            "Redimensiona o texto da interface e o conteúdo das notas (100%–200%)",
         "Scales the whole interface, text and icons (100%–200%).":
             "Redimensiona toda a interface, texto e ícones (100%–200%).",
         "Restart Sticky Notes to apply the new scale.":
@@ -2230,7 +2416,6 @@ _TRANSLATIONS = {
         "Default font size": "Tamanho padrão da fonte",
         "Choose Font": "Escolher fonte",
         "Search fonts…": "Buscar fontes…",
-        "Apply Font to New Notes": "Aplicar fonte às novas notas",
         "Apply to New Notes": "Aplicar às novas notas",
         "Note": "Nota",
         "Default size for new notes": "Tamanho padrão das novas notas",
@@ -2248,21 +2433,18 @@ _TRANSLATIONS = {
         "8 hours": "8 horas",
         "12 hours": "12 horas",
         "24 hours": "24 horas",
+        "Disabled": "Desativada",  # backup interval off (K-116)
         "Backup Now": "Fazer cópia agora",
         "Last backup: {}": "Última cópia: {}",
         "No backup yet": "Ainda não há cópia",
         "Restore from Backup": "Restaurar de uma cópia",
         "Notes recovery": "Recuperação de notas",
         "Some data files could not be read.": "Alguns arquivos de dados não puderam ser lidos.",
-        '"{name}" could not be read and was restored from its backup.':
-            '"{name}" não pôde ser lida e foi restaurada a partir da cópia de segurança.',
         '"{name}" could not be read and no valid backup was found.':
             '"{name}" não pôde ser lida e nenhuma cópia de segurança válida foi encontrada.',
         'The damaged file was kept as "{kept}".': 'O arquivo danificado foi mantido como "{kept}".',
         'The damaged file was kept as "{kept}" so no data was overwritten.':
             'O arquivo danificado foi mantido como "{kept}" para que nenhum dado fosse sobrescrito.',
-        "Restore notes from backup dated:\n{}\n\n⚠  Current notes will be replaced!":
-            "Restaurar notas da cópia de segurança de:\n{}\n\n⚠  As notas atuais serão substituídas!",
         "EXPORT / IMPORT": "EXPORTAR / IMPORTAR",
         "Export to JSON…": "Exportar para JSON…",
         "Import from JSON…": "Importar de JSON…",
@@ -2273,7 +2455,6 @@ _TRANSLATIONS = {
         "General": "Geral",
         "Backup": "Cópia de segurança",
         # snapping
-        "Snapping": "Alinhamento",
         "Snapping && Tray": "Alinhamento && bandeja",
         "Tray": "Bandeja",
         "Snap to grid": "Alinhar à grade",
@@ -2297,30 +2478,20 @@ _TRANSLATIONS = {
         "Limit Reached": "Limite atingido",
         "Maximum of {} active notes reached.\nArchive or move some notes to Trash before creating new ones.":
             "Máximo de {} notas ativas atingido.\nArquive ou mova algumas notas para a lixeira antes de criar novas.",
-        "Maximum of 20 active notes reached.\nMove some notes to Trash before creating new ones.":
-            "Máximo de 20 notas ativas atingido.\nMova algumas notas para a lixeira antes de criar novas.",
         "Export Complete": "Exportação concluída",
         "Export All": "Exportar tudo",
         "Export": "Exportar",
         "There are no archived notes to export.": "Não há notas arquivadas para exportar.",
         "Export all archived notes to a JSON file.":
             "Exporta todas as notas arquivadas para um arquivo JSON.",
-        "Backup saves local “.bak” copies of ALL your notes (active, archived and trash), kept next to your data on this computer. Restore brings all three back.":
-            "A cópia de segurança salva cópias locais “.bak” de TODAS as suas notas (ativas, arquivadas e na lixeira), guardadas junto aos seus dados neste computador. Restaurar traz as três de volta.",
         "Export writes a portable JSON file of your ACTIVE notes (to move to another computer or re-import). Import always brings notes in as active. To export archived notes, use “Export All” in the Manager's Archive tab.":
             "A exportação grava um arquivo JSON portátil das suas notas ATIVAS (para mover para outro computador ou reimportar). A importação sempre traz as notas como ativas. Para exportar notas arquivadas, use “Exportar tudo” na aba Arquivo do Gerenciador.",
         "Import Complete": "Importação concluída",
         "Import Failed": "Falha na importação",
         "Import — Limit Reached": "Importação — limite atingido",
-        "You have {} active note(s). The export file contains {} note(s).\n\nYou can import at most {} note(s).\n\nImport the first {} and skip the rest?":
-            "Você tem {} nota(s) ativa(s). O arquivo de exportação contém {} nota(s).\n\nVocê pode importar no máximo {} nota(s).\n\nImportar as primeiras {} e ignorar o resto?",
-        "Exported {} note(s) to:\n{}": "Exportadas {} nota(s) para:\n{}",
-        "Imported {} note(s) successfully.": "Importadas {} nota(s) com sucesso.",
         "Could not read export file:\n{}": "Não foi possível ler o arquivo de exportação:\n{}",
         "You already have {} active notes — the maximum.\nMove some notes to Trash before importing.":
             "Você já tem {} notas ativas — o máximo.\nMova algumas notas para a lixeira antes de importar.",
-        "You already have 20 active notes — the maximum.\nMove some notes to Trash before importing.":
-            "Você já tem 20 notas ativas — o máximo.\nMova algumas notas para a lixeira antes de importar.",
 
         # ---- notifications ----
         "Sticky Notes — Reminder": "Sticky Notes — Lembrete",
@@ -2392,6 +2563,33 @@ _TRANSLATIONS = {
         # ---- keyboard shortcuts (tray + cheat-sheet) ----
         "Keyboard shortcuts…": "Atalhos de teclado…",
         "Keyboard shortcuts": "Atalhos de teclado",
+
+        # ---- cheat-sheet rows and hints (review K-100) ----
+        "New note": "Nova nota",
+        "New note from clipboard": "Nova nota da área de transferência",
+        "Always on top": "Sempre no topo",
+        "Lock / unlock": "Bloquear / desbloquear",
+        "Duplicate": "Duplicar",
+        "Export…": "Exportar…",
+        "Move to trash": "Mover para a lixeira",
+        "Move note": "Mover a nota",
+        "Bold / Italic / Underline / Strikethrough": "Negrito / Itálico / Sublinhado / Tachado",
+        "Font size": "Tamanho da fonte",
+        "Move checklist item ↑ / ↓": "Mover item da lista de tarefas ↑ / ↓",
+        "Indent list / checklist item": "Recuar item da lista / lista de tarefas",
+        "Outdent list / checklist item": "Remover recuo do item da lista / lista de tarefas",
+        "Exit code block": "Sair do bloco de código",
+        "Keyboard shortcuts (this window)": "Atalhos de teclado (esta janela)",
+        "Close dialog / manager": "Fechar diálogo / gerenciador",
+
+        # ---- F1 keycap names — as this language's texts name the keys (review K-111) ----
+        "Ctrl": "Ctrl",
+        "Shift": "Shift",
+        "Enter": "Enter",
+        "Click the note's header first": "Clique primeiro no cabeçalho da nota",
+        "Makes it a sub-item of the one above": "Torna-o um subitem do item acima",
+        "Plain Ctrl+V keeps the source formatting": "Ctrl+V normal mantém a formatação de origem",
+        "Starts a plain line below; plain Enter stays in the block": "Inicia uma linha normal abaixo; Enter normal permanece no bloco",
         "Turn these on or off in Settings.": "Ative ou desative isso nas Configurações.",
         # ---- cheat-sheet tabs + section notes (translated via tr(title), so the
         # AST scan in test_i18n_hr_complete can't see them — that test checks the
@@ -2417,6 +2615,10 @@ _TRANSLATIONS = {
         # ---- generic actions / buttons ----
         "OK": "OK",
         "Cancel": "Annulla",
+
+        # ---- Yes/No on confirmation boxes — Qt's own labels aren't translated (review O-19) ----
+        "Yes": "Sì",
+        "No": "No",
         "Save": "Salva",
         "Close": "Chiudi",
         "Apply": "Applica",
@@ -2424,7 +2626,6 @@ _TRANSLATIONS = {
         "Set": "Imposta",
         "Refresh": "Aggiorna",
         "Copy": "Copia",
-        "Copied": "Copiato",
 
         # ---- tray menu ----
         "New Note": "Nuova nota",
@@ -2443,6 +2644,13 @@ _TRANSLATIONS = {
         "Toggle Toolbar": "Mostra/nascondi barra degli strumenti",
         "Lock / Unlock": "Blocca / sblocca",
         "Hide Note": "Nascondi nota",
+
+        # ---- texts that had no tr() (review O-8, O-17) ----
+        "Show Note": "Mostra nota",
+        "Pick a Colour": "Scegli un colore",
+        "Export Notes": "Esporta note",
+        "Import Notes": "Importa note",
+        "JSON Files (*.json)": "File JSON (*.json)",
         "Always on Top": "Sempre in primo piano",
         "Favorite": "Preferita",
         "Add to Favorites": "Aggiungi ai preferiti",
@@ -2452,7 +2660,6 @@ _TRANSLATIONS = {
         "Underline (Ctrl+U)": "Sottolineato (Ctrl+U)",
         "Strikethrough (Ctrl+S)": "Barrato (Ctrl+S)",
         "Bullet list": "Elenco puntato",
-        "Checklist": "Lista di controllo",
         "Checklist — Tab to indent, drag a box or Alt+↑/↓ to reorder":
             "Lista di controllo — Tab per rientrare, trascina una casella oppure Alt+↑/↓ per riordinare",
         "Checklist progress (done / total)": "Avanzamento lista (fatte / totali)",
@@ -2497,12 +2704,9 @@ _TRANSLATIONS = {
         "Reminder: {} — change…": "Promemoria: {} — modifica…",
         "Current: ": "Attuale: ",
         "Quick options:": "Opzioni rapide:",
-        "Or a specific time:": "Oppure un orario specifico:",
         "Or a specific date and time:": "Oppure una data e ora specifiche:",
         "Date": "Data",
         "Time": "Ora",
-        "In 1 min": "Tra 1 min",
-        "In 5 min": "Tra 5 min",
         "In 10 min": "Tra 10 min",
         "In 30 min": "Tra 30 min",
         "In 1 hour": "Tra 1 ora",
@@ -2530,17 +2734,27 @@ _TRANSLATIONS = {
         "Search Notes…": "Cerca nelle note…",
         "No matching notes": "Nessuna nota corrispondente",
         "Global shortcut for searching notes": "Scorciatoia globale per cercare le note",
-        "Scroll on tray icon to raise/lower notes": "Scorri sull'icona nella barra per alzare/abbassare le note",
-        "Scroll up = bring visible notes to front; scroll down = send them behind other windows. Pinned notes are left alone.":
-            "Scorri su = porta le note visibili in primo piano; scorri giù = mandale dietro le altre finestre. Le note fissate non vengono toccate.",
         "Press {} anywhere to open the search palette. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.":
             "Premi {} ovunque per aprire la ricerca. Modifica la scorciatoia in GNOME Impostazioni → Tastiera → Scorciatoie personalizzate.",
         "Registers a GNOME shortcut ({}) to open a search box for finding a note from anywhere.":
             "Registra una scorciatoia GNOME ({}) per aprire la ricerca delle note da qualsiasi punto.",
         "Restore": "Ripristina",
+
+        # ---- counts as 'label: number' — no plural agreement needed (review K-107) ----
+        "Active: {} · Archived: {} · Trash: {}": "Attive: {} · Archiviate: {} · Cestino: {}",
+        "Matches: {}": "Corrispondenze: {}",
+        "Notes exported: {}\nSaved to:\n{}": "Note esportate: {}\nSalvate in:\n{}",
+        "Notes imported: {}": "Note importate: {}",
+        "Restored: {}. Not restored: {} — the active limit ({}) was reached.": "Ripristinate: {}. Non ripristinate: {} — è stato raggiunto il limite di note attive ({}).",
+        "Permanently delete all notes in Trash ({})?\nThis cannot be undone.": "Eliminare definitivamente tutte le note nel cestino ({})?\nL'operazione non può essere annullata.",
+        "Active notes: {}. Notes in the export file: {}.\n\nOnly {} more can be imported. Import those and skip the rest?": "Note attive: {}. Note nel file di esportazione: {}.\n\nSe ne possono importare ancora solo {}. Importarle e saltare le altre?",
+        "Notes in \"{name}\" that could not be opened: {count}. They were kept in the file unchanged, so nothing was lost.": "Note in \"{name}\" che non è stato possibile aprire: {count}. Sono state conservate invariate nel file, quindi non è andato perso nulla.",
         "Delete permanently": "Elimina definitivamente",
         "Active": "Attive",
         "Archive": "Archivio",
+
+        # ---- archive ACTION (verb) — 'Archive' above is the Manager tab noun (review K-104) ----
+        "Archive Note": "Archivia nota",
         "Trash": "Cestino",
         "Active ({})": "Attive ({})",
         "Active ({}/{})": "Attive ({}/{})",
@@ -2548,9 +2762,6 @@ _TRANSLATIONS = {
         "Archive ({}/{})": "Archivio ({}/{})",
         "Trash ({})": "Cestino ({})",
         "Trash ({}/{})": "Cestino ({}/{})",
-        "{} matches": "{} risultati",
-        "{} active · {} in trash": "{} attive · {} nel cestino",
-        "{} active · {} archived · {} in trash": "{} attive · {} archiviate · {} nel cestino",
         "Archive Full": "Archivio pieno",
         "Active Full": "Attive al completo",
         "Partly Restored": "Ripristino parziale",
@@ -2560,10 +2771,6 @@ _TRANSLATIONS = {
             "Hai già {} note attive — il massimo consentito.\nArchivia o elimina prima una nota.",
         "You already have {} active notes — the maximum.":
             "Hai già {} note attive — il massimo consentito.",
-        "Restored {} note(s). {} could not be restored — the active limit ({}) was reached.":
-            "Ripristinate {} note. {} non è stato possibile ripristinarle — raggiunto il limite di note attive ({}).",
-        "Permanently delete all {} note(s) in Trash?\nThis cannot be undone.":
-            "Eliminare definitivamente tutte le {} note nel cestino?\nL'operazione non può essere annullata.",
 
         # ---- settings dialog ----
         "Start automatically on login": "Avvia automaticamente all'accesso",
@@ -2583,8 +2790,6 @@ _TRANSLATIONS = {
         "Registers a GNOME shortcut ({}) to create a note pre-filled with the clipboard contents.":
             "Registra una scorciatoia GNOME ({}) per creare una nota precompilata con il contenuto degli appunti.",
         "UI Scale": "Scala interfaccia",
-        "Scales UI text and note content (100%–200%)":
-            "Ridimensiona il testo dell'interfaccia e il contenuto delle note (100%–200%)",
         "Scales the whole interface, text and icons (100%–200%).":
             "Ridimensiona l'intera interfaccia, testo e icone (100%–200%).",
         "Restart Sticky Notes to apply the new scale.":
@@ -2593,7 +2798,6 @@ _TRANSLATIONS = {
         "Default font size": "Dimensione carattere predefinita",
         "Choose Font": "Scegli carattere",
         "Search fonts…": "Cerca caratteri…",
-        "Apply Font to New Notes": "Applica carattere alle nuove note",
         "Apply to New Notes": "Applica alle nuove note",
         "Note": "Nota",
         "Default size for new notes": "Dimensione predefinita delle nuove note",
@@ -2611,22 +2815,19 @@ _TRANSLATIONS = {
         "8 hours": "8 ore",
         "12 hours": "12 ore",
         "24 hours": "24 ore",
+        "Disabled": "Disattivata",  # backup interval off (K-116)
         "Backup Now": "Crea copia ora",
         "Last backup: {}": "Ultima copia: {}",
         "No backup yet": "Nessuna copia ancora",
         "Restore from Backup": "Ripristina da copia di sicurezza",
         "Notes recovery": "Recupero note",
         "Some data files could not be read.": "Alcuni file di dati non è stato possibile leggerli.",
-        '"{name}" could not be read and was restored from its backup.':
-            '"{name}" non è stato possibile leggerla ed è stata ripristinata dalla sua copia di sicurezza.',
         '"{name}" could not be read and no valid backup was found.':
             '"{name}" non è stato possibile leggerla e non è stata trovata alcuna copia di sicurezza valida.',
         'The damaged file was kept as "{kept}".':
             'Il file danneggiato è stato conservato come "{kept}".',
         'The damaged file was kept as "{kept}" so no data was overwritten.':
             'Il file danneggiato è stato conservato come "{kept}" così nessun dato è stato sovrascritto.',
-        "Restore notes from backup dated:\n{}\n\n⚠  Current notes will be replaced!":
-            "Ripristinare le note dalla copia del:\n{}\n\n⚠  Le note attuali verranno sostituite!",
         "EXPORT / IMPORT": "ESPORTA / IMPORTA",
         "Export to JSON…": "Esporta in JSON…",
         "Import from JSON…": "Importa da JSON…",
@@ -2636,7 +2837,6 @@ _TRANSLATIONS = {
         "General": "Generali",
         "Backup": "Copie di sicurezza",
         # snapping
-        "Snapping": "Aggancio",
         "Snapping && Tray": "Aggancio && barra",
         "Tray": "Barra",
         "Snap to grid": "Aggancia alla griglia",
@@ -2660,38 +2860,24 @@ _TRANSLATIONS = {
         "Limit Reached": "Limite raggiunto",
         "Maximum of {} active notes reached.\nArchive or move some notes to Trash before creating new ones.":
             "Raggiunto il massimo di {} note attive.\nArchivia o sposta alcune note nel cestino prima di crearne di nuove.",
-        "Maximum of 20 active notes reached.\nMove some notes to Trash before creating new ones.":
-            "Raggiunto il massimo di 20 note attive.\nSposta alcune note nel cestino prima di crearne di nuove.",
         "Export Complete": "Esportazione completata",
         "Export All": "Esporta tutte",
         "Export": "Esporta",
         "There are no archived notes to export.": "Non ci sono note archiviate da esportare.",
         "Export all archived notes to a JSON file.": "Esporta tutte le note archiviate in un file JSON.",
-        "Backup saves local “.bak” copies of ALL your notes (active, archived "
-        "and trash), kept next to your data on this computer. Restore brings all "
-        "three back.":
-            "La copia di sicurezza salva copie locali “.bak” di TUTTE le tue note "
-            "(attive, archiviate e cestino), conservate accanto ai tuoi dati su questo "
-            "computer. Il ripristino riporta indietro tutte e tre.",
         "Export writes a portable JSON file of your ACTIVE notes (to move to "
         "another computer or re-import). Import always brings notes in as active. "
         "To export archived notes, use “Export All” in the Manager's Archive tab.":
             "L'esportazione crea un file JSON portatile delle tue note ATTIVE (per "
             "spostarle su un altro computer o reimportarle). L'importazione aggiunge "
-            "sempre le note come attive. Per esportare le note archiviate, usa "
-            "„Esporta tutte” nella scheda Archivio di Gestione note.",
+            "sempre le note come attive. Per esportare le note archiviate, usa «Esporta "
+            "tutte» nella scheda Archivio di Gestione note.",
         "Import Complete": "Importazione completata",
         "Import Failed": "Importazione non riuscita",
         "Import — Limit Reached": "Importazione — limite raggiunto",
-        "You have {} active note(s). The export file contains {} note(s).\n\nYou can import at most {} note(s).\n\nImport the first {} and skip the rest?":
-            "Hai {} note attive. Il file di esportazione contiene {} note.\n\nPuoi importarne al massimo {}.\n\nImportare le prime {} e saltare le restanti?",
-        "Exported {} note(s) to:\n{}": "Esportate {} note in:\n{}",
-        "Imported {} note(s) successfully.": "Importate con successo {} note.",
         "Could not read export file:\n{}": "Impossibile leggere il file di esportazione:\n{}",
         "You already have {} active notes — the maximum.\nMove some notes to Trash before importing.":
             "Hai già {} note attive — il massimo consentito.\nSposta alcune note nel cestino prima di importare.",
-        "You already have 20 active notes — the maximum.\nMove some notes to Trash before importing.":
-            "Hai già 20 note attive — il massimo consentito.\nSposta alcune note nel cestino prima di importare.",
 
         # ---- notifications ----
         "Sticky Notes — Reminder": "Sticky Notes — Promemoria",
@@ -2753,20 +2939,20 @@ _TRANSLATIONS = {
         "interval each add a new restore point (the 5 most recent are kept); the "
         "daily auto-backup keeps the latest one fresh. \"Restore from Backup…\" "
         "lets you pick which one to go back to (this overwrites your current notes).":
-            "Le copie di sicurezza salvano copie di TUTTE le tue note (attive, archiviate "
-            "e cestino) in una cartella backups su questo computer. „Crea copia ora” e "
+            "Le copie di sicurezza salvano copie di TUTTE le tue note (attive, archiviate"
+            " e cestino) in una cartella backups su questo computer. «Crea copia ora» e "
             "l'intervallo della copia automatica aggiungono ciascuno un nuovo punto di "
-            "ripristino (si conservano le 5 più recenti); la copia automatica giornaliera "
-            "mantiene aggiornata quella più recente. „Ripristina da copia di sicurezza…” "
-            "permette di scegliere a quale tornare (questo sovrascrive le note attuali).",
+            "ripristino (si conservano le 5 più recenti); la copia automatica giornaliera"
+            " mantiene aggiornata quella più recente. «Ripristina da copia di sicurezza…»"
+            " permette di scegliere a quale tornare (questo sovrascrive le note attuali).",
         "Restore from Backup…": "Ripristina da copia di sicurezza…",
         "Restore your notes from an earlier backup": "Ripristina le tue note da una copia precedente",
         "The 5 most recent backups. Restoring overwrites your current "
         "notes and cannot be undone — press \"Backup Now\" first if you "
         "want to keep them.":
             "Le 5 copie di sicurezza più recenti. Il ripristino sovrascrive le note "
-            "attuali e non può essere annullato — premi prima „Crea copia ora” se "
-            "vuoi conservarle.",
+            "attuali e non può essere annullato — premi prima «Crea copia ora» se vuoi "
+            "conservarle.",
         "No backups yet.": "Ancora nessuna copia di sicurezza.",
         "(latest)": "(più recente)",
         "Restore selected": "Ripristina selezionata",
@@ -2774,19 +2960,47 @@ _TRANSLATIONS = {
         "This overwrites your current notes and cannot be undone. "
         "Use \"Backup Now\" first if you want to keep them.":
             "Sostituire le note attuali con la copia del {}?\n\n"
-            "Questo sovrascrive le note attuali e non può essere annullato. "
-            "Usa prima „Crea copia ora” se vuoi conservarle.",
+            "Questo sovrascrive le note attuali e non può essere annullato. Usa prima "
+            "«Crea copia ora» se vuoi conservarle.",
         "Restore complete": "Ripristino completato",
         "Restore failed": "Ripristino non riuscito",
         "Your notes were restored from the selected backup.":
             "Le tue note sono state ripristinate dalla copia di sicurezza selezionata.",
         "That backup could not be restored.": "Non è stato possibile ripristinare quella copia di sicurezza.",
         "\"{name}\" could not be read and was restored from the backup of {when}.":
-            "„{name}” non è stato possibile leggerla ed è stata ripristinata dalla copia di sicurezza del {when}.",
+            "«{name}» non è stato possibile leggerla ed è stata ripristinata dalla copia "
+            "di sicurezza del {when}.",
 
         # ---- keyboard shortcuts (tray + cheat-sheet) ----
         "Keyboard shortcuts…": "Scorciatoie da tastiera…",
         "Keyboard shortcuts": "Scorciatoie da tastiera",
+
+        # ---- cheat-sheet rows and hints (review K-100) ----
+        "New note": "Nuova nota",
+        "New note from clipboard": "Nuova nota dagli appunti",
+        "Always on top": "Sempre in primo piano",
+        "Lock / unlock": "Blocca / sblocca",
+        "Duplicate": "Duplica",
+        "Export…": "Esporta…",
+        "Move to trash": "Sposta nel cestino",
+        "Move note": "Sposta la nota",
+        "Bold / Italic / Underline / Strikethrough": "Grassetto / Corsivo / Sottolineato / Barrato",
+        "Font size": "Dimensione carattere",
+        "Move checklist item ↑ / ↓": "Sposta elemento della lista di controllo ↑ / ↓",
+        "Indent list / checklist item": "Aumenta rientro elemento di elenco / lista di controllo",
+        "Outdent list / checklist item": "Riduci rientro elemento di elenco / lista di controllo",
+        "Exit code block": "Esci dal blocco di codice",
+        "Keyboard shortcuts (this window)": "Scorciatoie da tastiera (questa finestra)",
+        "Close dialog / manager": "Chiudi finestra di dialogo / Gestione note",
+
+        # ---- F1 keycap names — as this language's texts name the keys (review K-111) ----
+        "Ctrl": "Ctrl",
+        "Shift": "Shift",
+        "Enter": "Invio",
+        "Click the note's header first": "Fai prima clic sull'intestazione della nota",
+        "Makes it a sub-item of the one above": "Lo rende un sotto-elemento di quello sopra",
+        "Plain Ctrl+V keeps the source formatting": "Ctrl+V normale mantiene la formattazione originale",
+        "Starts a plain line below; plain Enter stays in the block": "Inizia una riga normale sotto; Invio normale resta nel blocco",
         "Turn these on or off in Settings.": "Attivale o disattivale nelle Impostazioni.",
         # ---- cheat-sheet tabs + section notes (translated via tr(title), so the
         # AST scan in test_i18n_hr_complete can't see them — that test checks the
@@ -2798,7 +3012,7 @@ _TRANSLATIONS = {
         "These act on the note you are using right now.":
             "Agiscono sulla nota che stai usando in questo momento.",
         "These only do anything while \"Enable code blocks\" is on (Settings → Note).":
-            "Funzionano solo quando „Abilita blocchi di codice” è attivo (Impostazioni → Nota).",
+            "Funzionano solo quando «Abilita blocchi di codice» è attivo (Impostazioni → Nota).",
 
         # ---- export: PNG ----
         "Image (.png)": "Immagine (.png)",
@@ -2812,6 +3026,10 @@ _TRANSLATIONS = {
         # ---- generic actions / buttons ----
         "OK": "OK",
         "Cancel": "Anuluj",
+
+        # ---- Yes/No on confirmation boxes — Qt's own labels aren't translated (review O-19) ----
+        "Yes": "Tak",
+        "No": "Nie",
         "Save": "Zapisz",
         "Close": "Zamknij",
         "Apply": "Zastosuj",
@@ -2819,7 +3037,6 @@ _TRANSLATIONS = {
         "Set": "Ustaw",
         "Refresh": "Odśwież",
         "Copy": "Kopiuj",
-        "Copied": "Skopiowano",
 
         # ---- tray menu ----
         "New Note": "Nowa notatka",
@@ -2838,6 +3055,13 @@ _TRANSLATIONS = {
         "Toggle Toolbar": "Pokaż/ukryj pasek narzędzi",
         "Lock / Unlock": "Zablokuj / odblokuj",
         "Hide Note": "Ukryj notatkę",
+
+        # ---- texts that had no tr() (review O-8, O-17) ----
+        "Show Note": "Pokaż notatkę",
+        "Pick a Colour": "Wybierz kolor",
+        "Export Notes": "Eksportuj notatki",
+        "Import Notes": "Importuj notatki",
+        "JSON Files (*.json)": "Pliki JSON (*.json)",
         "Always on Top": "Zawsze na wierzchu",
         "Favorite": "Ulubione",
         "Add to Favorites": "Dodaj do ulubionych",
@@ -2847,7 +3071,6 @@ _TRANSLATIONS = {
         "Underline (Ctrl+U)": "Podkreślenie (Ctrl+U)",
         "Strikethrough (Ctrl+S)": "Przekreślenie (Ctrl+S)",
         "Bullet list": "Lista punktowana",
-        "Checklist": "Lista zadań",
         "Checklist — Tab to indent, drag a box or Alt+↑/↓ to reorder":
             "Lista zadań — Tab, aby wciąć, przeciągnij pole lub Alt+↑/↓, aby zmienić kolejność",
         "Checklist progress (done / total)": "Postęp listy (zrobione / razem)",
@@ -2892,12 +3115,9 @@ _TRANSLATIONS = {
         "Reminder: {} — change…": "Przypomnienie: {} — zmień…",
         "Current: ": "Obecnie: ",
         "Quick options:": "Szybkie opcje:",
-        "Or a specific time:": "Lub konkretna godzina:",
         "Or a specific date and time:": "Lub konkretna data i godzina:",
         "Date": "Data",
         "Time": "Godzina",
-        "In 1 min": "Za 1 min",
-        "In 5 min": "Za 5 min",
         "In 10 min": "Za 10 min",
         "In 30 min": "Za 30 min",
         "In 1 hour": "Za 1 godzinę",
@@ -2925,17 +3145,27 @@ _TRANSLATIONS = {
         "Search Notes…": "Szukaj notatek…",
         "No matching notes": "Brak pasujących notatek",
         "Global shortcut for searching notes": "Globalny skrót do wyszukiwania notatek",
-        "Scroll on tray icon to raise/lower notes": "Przewiń na ikonie w zasobniku, aby podnieść/obniżyć notatki",
-        "Scroll up = bring visible notes to front; scroll down = send them behind other windows. Pinned notes are left alone.":
-            "Przewiń w górę = widoczne notatki na wierzch; przewiń w dół = za inne okna. Przypięte notatki pozostają bez zmian.",
         "Press {} anywhere to open the search palette. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.":
             "Naciśnij {} w dowolnym miejscu, aby otworzyć wyszukiwanie. Zmień skrót w GNOME Ustawienia → Klawiatura → Niestandardowe skróty.",
         "Registers a GNOME shortcut ({}) to open a search box for finding a note from anywhere.":
             "Rejestruje skrót GNOME ({}) do otwierania wyszukiwania notatek z dowolnego miejsca.",
         "Restore": "Przywróć",
+
+        # ---- counts as 'label: number' — no plural agreement needed (review K-107) ----
+        "Active: {} · Archived: {} · Trash: {}": "Aktywne: {} · Zarchiwizowane: {} · Kosz: {}",
+        "Matches: {}": "Dopasowania: {}",
+        "Notes exported: {}\nSaved to:\n{}": "Wyeksportowane notatki: {}\nZapisano w:\n{}",
+        "Notes imported: {}": "Zaimportowane notatki: {}",
+        "Restored: {}. Not restored: {} — the active limit ({}) was reached.": "Przywrócono: {}. Nie przywrócono: {} — osiągnięto limit aktywnych ({}).",
+        "Permanently delete all notes in Trash ({})?\nThis cannot be undone.": "Trwale usunąć wszystkie notatki z kosza ({})?\nTej operacji nie można cofnąć.",
+        "Active notes: {}. Notes in the export file: {}.\n\nOnly {} more can be imported. Import those and skip the rest?": "Aktywne notatki: {}. Notatki w pliku eksportu: {}.\n\nMożna zaimportować jeszcze tylko {}. Zaimportować je i pominąć resztę?",
+        "Notes in \"{name}\" that could not be opened: {count}. They were kept in the file unchanged, so nothing was lost.": "Notatki w „{name}”, których nie udało się otworzyć: {count}. Zostały zachowane w pliku bez zmian, więc nic nie zginęło.",
         "Delete permanently": "Usuń trwale",
         "Active": "Aktywne",
         "Archive": "Archiwum",
+
+        # ---- archive ACTION (verb) — 'Archive' above is the Manager tab noun (review K-104) ----
+        "Archive Note": "Zarchiwizuj notatkę",
         "Trash": "Kosz",
         "Active ({})": "Aktywne ({})",
         "Active ({}/{})": "Aktywne ({}/{})",
@@ -2943,9 +3173,6 @@ _TRANSLATIONS = {
         "Archive ({}/{})": "Archiwum ({}/{})",
         "Trash ({})": "Kosz ({})",
         "Trash ({}/{})": "Kosz ({}/{})",
-        "{} matches": "{} wyników",
-        "{} active · {} in trash": "{} aktywnych · {} w koszu",
-        "{} active · {} archived · {} in trash": "{} aktywnych · {} zarchiwizowanych · {} w koszu",
         "Archive Full": "Archiwum pełne",
         "Active Full": "Aktywne pełne",
         "Partly Restored": "Częściowo przywrócone",
@@ -2955,10 +3182,6 @@ _TRANSLATIONS = {
             "Masz już {} aktywnych notatek — to maksimum.\nNajpierw zarchiwizuj lub usuń jedną.",
         "You already have {} active notes — the maximum.":
             "Masz już {} aktywnych notatek — to maksimum.",
-        "Restored {} note(s). {} could not be restored — the active limit ({}) was reached.":
-            "Przywrócono {} notatek. {} nie można przywrócić — osiągnięto limit aktywnych ({}).",
-        "Permanently delete all {} note(s) in Trash?\nThis cannot be undone.":
-            "Trwale usunąć wszystkie {} notatek w koszu?\nTej operacji nie można cofnąć.",
 
         # ---- settings dialog ----
         "Start automatically on login": "Uruchamiaj automatycznie przy logowaniu",
@@ -2978,8 +3201,6 @@ _TRANSLATIONS = {
         "Registers a GNOME shortcut ({}) to create a note pre-filled with the clipboard contents.":
             "Rejestruje skrót GNOME ({}) do tworzenia notatki wypełnionej zawartością schowka.",
         "UI Scale": "Skala interfejsu",
-        "Scales UI text and note content (100%–200%)":
-            "Skaluje tekst interfejsu i treść notatek (100%–200%)",
         "Scales the whole interface, text and icons (100%–200%).":
             "Skaluje cały interfejs, tekst i ikony (100%–200%).",
         "Restart Sticky Notes to apply the new scale.":
@@ -2988,7 +3209,6 @@ _TRANSLATIONS = {
         "Default font size": "Domyślny rozmiar czcionki",
         "Choose Font": "Wybierz czcionkę",
         "Search fonts…": "Szukaj czcionek…",
-        "Apply Font to New Notes": "Zastosuj czcionkę do nowych notatek",
         "Apply to New Notes": "Zastosuj do nowych notatek",
         "Note": "Notatka",
         "Default size for new notes": "Domyślny rozmiar nowych notatek",
@@ -3006,22 +3226,19 @@ _TRANSLATIONS = {
         "8 hours": "8 godzin",
         "12 hours": "12 godzin",
         "24 hours": "24 godziny",
+        "Disabled": "Wyłączona",  # backup interval off (K-116)
         "Backup Now": "Utwórz kopię teraz",
         "Last backup: {}": "Ostatnia kopia: {}",
         "No backup yet": "Jeszcze brak kopii",
         "Restore from Backup": "Przywróć z kopii zapasowej",
         "Notes recovery": "Odzyskiwanie notatek",
         "Some data files could not be read.": "Niektórych plików danych nie udało się odczytać.",
-        '"{name}" could not be read and was restored from its backup.':
-            '"{name}" nie udało się odczytać i przywrócono ją z kopii zapasowej.',
         '"{name}" could not be read and no valid backup was found.':
             '"{name}" nie udało się odczytać i nie znaleziono prawidłowej kopii zapasowej.',
         'The damaged file was kept as "{kept}".':
             'Uszkodzony plik zachowano jako "{kept}".',
         'The damaged file was kept as "{kept}" so no data was overwritten.':
             'Uszkodzony plik zachowano jako "{kept}", więc żadne dane nie zostały nadpisane.',
-        "Restore notes from backup dated:\n{}\n\n⚠  Current notes will be replaced!":
-            "Przywrócić notatki z kopii z dnia:\n{}\n\n⚠  Obecne notatki zostaną zastąpione!",
         "EXPORT / IMPORT": "EKSPORT / IMPORT",
         "Export to JSON…": "Eksportuj do JSON…",
         "Import from JSON…": "Importuj z JSON…",
@@ -3031,7 +3248,6 @@ _TRANSLATIONS = {
         "General": "Ogólne",
         "Backup": "Kopia zapasowa",
         # snapping
-        "Snapping": "Przyciąganie",
         "Snapping && Tray": "Przyciąganie && zasobnik",
         "Tray": "Zasobnik",
         "Snap to grid": "Przyciągaj do siatki",
@@ -3055,19 +3271,11 @@ _TRANSLATIONS = {
         "Limit Reached": "Osiągnięto limit",
         "Maximum of {} active notes reached.\nArchive or move some notes to Trash before creating new ones.":
             "Osiągnięto maksimum {} aktywnych notatek.\nZarchiwizuj lub przenieś niektóre do kosza przed utworzeniem nowych.",
-        "Maximum of 20 active notes reached.\nMove some notes to Trash before creating new ones.":
-            "Osiągnięto maksimum 20 aktywnych notatek.\nPrzenieś niektóre do kosza przed utworzeniem nowych.",
         "Export Complete": "Eksport zakończony",
         "Export All": "Eksportuj wszystkie",
         "Export": "Eksportuj",
         "There are no archived notes to export.": "Brak zarchiwizowanych notatek do eksportu.",
         "Export all archived notes to a JSON file.": "Eksportuj wszystkie zarchiwizowane notatki do pliku JSON.",
-        "Backup saves local “.bak” copies of ALL your notes (active, archived "
-        "and trash), kept next to your data on this computer. Restore brings all "
-        "three back.":
-            "Kopia zapasowa zapisuje lokalne kopie „.bak” WSZYSTKICH notatek (aktywnych, "
-            "zarchiwizowanych i w koszu), przechowywane obok danych na tym komputerze. "
-            "Przywracanie zwraca wszystkie trzy.",
         "Export writes a portable JSON file of your ACTIVE notes (to move to "
         "another computer or re-import). Import always brings notes in as active. "
         "To export archived notes, use “Export All” in the Manager's Archive tab.":
@@ -3078,15 +3286,9 @@ _TRANSLATIONS = {
         "Import Complete": "Import zakończony",
         "Import Failed": "Import nie powiódł się",
         "Import — Limit Reached": "Import — osiągnięto limit",
-        "You have {} active note(s). The export file contains {} note(s).\n\nYou can import at most {} note(s).\n\nImport the first {} and skip the rest?":
-            "Masz {} aktywnych notatek. Plik eksportu zawiera {} notatek.\n\nMożesz zaimportować maksymalnie {} notatek.\n\nZaimportować pierwsze {} i pominąć resztę?",
-        "Exported {} note(s) to:\n{}": "Wyeksportowano {} notatek do:\n{}",
-        "Imported {} note(s) successfully.": "Pomyślnie zaimportowano {} notatek.",
         "Could not read export file:\n{}": "Nie udało się odczytać pliku eksportu:\n{}",
         "You already have {} active notes — the maximum.\nMove some notes to Trash before importing.":
             "Masz już {} aktywnych notatek — to maksimum.\nPrzenieś niektóre do kosza przed importem.",
-        "You already have 20 active notes — the maximum.\nMove some notes to Trash before importing.":
-            "Masz już 20 aktywnych notatek — to maksimum.\nPrzenieś niektóre do kosza przed importem.",
 
         # ---- notifications ----
         "Sticky Notes — Reminder": "Sticky Notes — Przypomnienie",
@@ -3185,6 +3387,33 @@ _TRANSLATIONS = {
         # ---- keyboard shortcuts (tray + cheat-sheet) ----
         "Keyboard shortcuts…": "Skróty klawiszowe…",
         "Keyboard shortcuts": "Skróty klawiszowe",
+
+        # ---- cheat-sheet rows and hints (review K-100) ----
+        "New note": "Nowa notatka",
+        "New note from clipboard": "Nowa notatka ze schowka",
+        "Always on top": "Zawsze na wierzchu",
+        "Lock / unlock": "Zablokuj / odblokuj",
+        "Duplicate": "Duplikuj",
+        "Export…": "Eksportuj…",
+        "Move to trash": "Przenieś do kosza",
+        "Move note": "Przesuń notatkę",
+        "Bold / Italic / Underline / Strikethrough": "Pogrubienie / Kursywa / Podkreślenie / Przekreślenie",
+        "Font size": "Rozmiar czcionki",
+        "Move checklist item ↑ / ↓": "Przesuń element listy zadań ↑ / ↓",
+        "Indent list / checklist item": "Zwiększ wcięcie elementu listy / listy zadań",
+        "Outdent list / checklist item": "Zmniejsz wcięcie elementu listy / listy zadań",
+        "Exit code block": "Wyjdź z bloku kodu",
+        "Keyboard shortcuts (this window)": "Skróty klawiszowe (to okno)",
+        "Close dialog / manager": "Zamknij okno dialogowe / menedżer",
+
+        # ---- F1 keycap names — as this language's texts name the keys (review K-111) ----
+        "Ctrl": "Ctrl",
+        "Shift": "Shift",
+        "Enter": "Enter",
+        "Click the note's header first": "Najpierw kliknij nagłówek notatki",
+        "Makes it a sub-item of the one above": "Robi z niego podelement elementu powyżej",
+        "Plain Ctrl+V keeps the source formatting": "Zwykłe Ctrl+V zachowuje formatowanie źródła",
+        "Starts a plain line below; plain Enter stays in the block": "Zaczyna zwykły wiersz poniżej; zwykły Enter zostaje w bloku",
         "Turn these on or off in Settings.": "Włącz lub wyłącz w Ustawieniach.",
         # ---- cheat-sheet tabs + section notes (translated via tr(title), so the
         # AST scan in test_i18n_hr_complete can't see them — that test checks the
@@ -3196,7 +3425,7 @@ _TRANSLATIONS = {
         "These act on the note you are using right now.":
             "Dotyczą notatki, której obecnie używasz.",
         "These only do anything while \"Enable code blocks\" is on (Settings → Note).":
-            "Działają tylko, gdy włączona jest opcja „Enable code blocks” (Ustawienia → Notatka).",
+            "Działają tylko, gdy włączona jest opcja „Włącz bloki kodu” (Ustawienia → Notatka).",
 
         # ---- export: PNG ----
         "Image (.png)": "Obraz (.png)",
@@ -3211,6 +3440,10 @@ _TRANSLATIONS = {
         # ---- generic actions / buttons ----
         "OK": "OK",
         "Cancel": "キャンセル",
+
+        # ---- Yes/No on confirmation boxes — Qt's own labels aren't translated (review O-19) ----
+        "Yes": "はい",
+        "No": "いいえ",
         "Save": "保存",
         "Close": "閉じる",
         "Apply": "適用",
@@ -3218,7 +3451,6 @@ _TRANSLATIONS = {
         "Set": "設定",
         "Refresh": "更新",
         "Copy": "コピー",
-        "Copied": "コピーしました",
 
         # ---- tray menu ----
         "New Note": "新しいメモ",
@@ -3237,6 +3469,13 @@ _TRANSLATIONS = {
         "Toggle Toolbar": "ツールバーの表示切替",
         "Lock / Unlock": "ロック / ロック解除",
         "Hide Note": "メモを非表示",
+
+        # ---- texts that had no tr() (review O-8, O-17) ----
+        "Show Note": "メモを表示",
+        "Pick a Colour": "色を選択",
+        "Export Notes": "メモを書き出す",
+        "Import Notes": "メモを読み込む",
+        "JSON Files (*.json)": "JSON ファイル (*.json)",
         "Always on Top": "常に最前面",
         "Favorite": "お気に入り",
         "Add to Favorites": "お気に入りに追加",
@@ -3246,7 +3485,6 @@ _TRANSLATIONS = {
         "Underline (Ctrl+U)": "下線 (Ctrl+U)",
         "Strikethrough (Ctrl+S)": "取り消し線 (Ctrl+S)",
         "Bullet list": "箇条書きリスト",
-        "Checklist": "チェックリスト",
         "Checklist — Tab to indent, drag a box or Alt+↑/↓ to reorder":
             "チェックリスト — Tab でインデント、ボックスをドラッグまたは Alt+↑/↓ で並べ替え",
         "Checklist progress (done / total)": "チェックリストの進捗（完了 / 合計）",
@@ -3291,12 +3529,9 @@ _TRANSLATIONS = {
         "Reminder: {} — change…": "リマインダー: {} — 変更…",
         "Current: ": "現在: ",
         "Quick options:": "クイックオプション:",
-        "Or a specific time:": "または特定の時刻:",
         "Or a specific date and time:": "または特定の日付と時刻:",
         "Date": "日付",
         "Time": "時刻",
-        "In 1 min": "1分後",
-        "In 5 min": "5分後",
         "In 10 min": "10分後",
         "In 30 min": "30分後",
         "In 1 hour": "1時間後",
@@ -3324,17 +3559,27 @@ _TRANSLATIONS = {
         "Search Notes…": "メモを検索…",
         "No matching notes": "一致するメモがありません",
         "Global shortcut for searching notes": "メモ検索のグローバルショートカット",
-        "Scroll on tray icon to raise/lower notes": "トレイアイコンをスクロールしてメモを前後に移動",
-        "Scroll up = bring visible notes to front; scroll down = send them behind other windows. Pinned notes are left alone.":
-            "上にスクロール = 表示中のメモを前面に、下にスクロール = 他のウィンドウの後ろに送ります。ピン留めされたメモは対象外です。",
         "Press {} anywhere to open the search palette. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.":
             "どこでも {} を押すと検索パレットが開きます。GNOME の設定 → キーボード → カスタムショートカットで変更できます。",
         "Registers a GNOME shortcut ({}) to open a search box for finding a note from anywhere.":
             "どこからでもメモを検索できるように、GNOME ショートカット（{}）を登録します。",
         "Restore": "復元",
+
+        # ---- counts as 'label: number' — no plural agreement needed (review K-107) ----
+        "Active: {} · Archived: {} · Trash: {}": "アクティブ：{}・アーカイブ：{}・ゴミ箱：{}",
+        "Matches: {}": "一致：{}",
+        "Notes exported: {}\nSaved to:\n{}": "書き出したメモ：{}\n保存先：\n{}",
+        "Notes imported: {}": "読み込んだメモ：{}",
+        "Restored: {}. Not restored: {} — the active limit ({}) was reached.": "復元：{}。復元できなかったもの：{} — アクティブの上限（{}）に達しています。",
+        "Permanently delete all notes in Trash ({})?\nThis cannot be undone.": "ゴミ箱のメモをすべて完全に削除しますか（{}）？\nこの操作は元に戻せません。",
+        "Active notes: {}. Notes in the export file: {}.\n\nOnly {} more can be imported. Import those and skip the rest?": "アクティブなメモ：{}。書き出しファイル内のメモ：{}。\n\nあと {} 件まで読み込めます。それらを読み込み、残りをスキップしますか？",
+        "Notes in \"{name}\" that could not be opened: {count}. They were kept in the file unchanged, so nothing was lost.": "「{name}」内の開けなかったメモ：{count}。ファイルにはそのまま保存されているため、何も失われていません。",
         "Delete permanently": "完全に削除",
         "Active": "アクティブ",
         "Archive": "アーカイブ",
+
+        # ---- archive ACTION (verb) — 'Archive' above is the Manager tab noun (review K-104) ----
+        "Archive Note": "メモをアーカイブ",
         "Trash": "ゴミ箱",
         "Active ({})": "アクティブ ({})",
         "Active ({}/{})": "アクティブ ({}/{})",
@@ -3342,9 +3587,6 @@ _TRANSLATIONS = {
         "Archive ({}/{})": "アーカイブ ({}/{})",
         "Trash ({})": "ゴミ箱 ({})",
         "Trash ({}/{})": "ゴミ箱 ({}/{})",
-        "{} matches": "{} 件一致",
-        "{} active · {} in trash": "アクティブ {} 件・ゴミ箱 {} 件",
-        "{} active · {} archived · {} in trash": "アクティブ {} 件・アーカイブ {} 件・ゴミ箱 {} 件",
         "Archive Full": "アーカイブが満杯です",
         "Active Full": "アクティブが満杯です",
         "Partly Restored": "一部復元されました",
@@ -3354,10 +3596,6 @@ _TRANSLATIONS = {
             "すでにアクティブなメモが {} 件あります — これが上限です。\n先にどれかをアーカイブまたは削除してください。",
         "You already have {} active notes — the maximum.":
             "すでにアクティブなメモが {} 件あります — これが上限です。",
-        "Restored {} note(s). {} could not be restored — the active limit ({}) was reached.":
-            "{} 件のメモを復元しました。{} 件は復元できませんでした — アクティブの上限（{}）に達しています。",
-        "Permanently delete all {} note(s) in Trash?\nThis cannot be undone.":
-            "ゴミ箱にある {} 件のメモをすべて完全に削除しますか？\nこの操作は取り消せません。",
 
         # ---- settings dialog ----
         "Start automatically on login": "ログイン時に自動的に起動",
@@ -3377,17 +3615,14 @@ _TRANSLATIONS = {
         "Registers a GNOME shortcut ({}) to create a note pre-filled with the clipboard contents.":
             "クリップボードの内容があらかじめ入力されたメモを作成する GNOME ショートカット（{}）を登録します。",
         "UI Scale": "UIの拡大率",
-        "Scales UI text and note content (100%–200%)":
-            "UIのテキストとメモの内容を拡大縮小します（70%～200%）",
         "Scales the whole interface, text and icons (100%–200%).":
-            "インターフェース全体、テキスト、アイコンを拡大縮小します（70%～200%）。",
+            "インターフェース全体、テキスト、アイコンを拡大縮小します（100%～200%）。",
         "Restart Sticky Notes to apply the new scale.":
             "新しい拡大率を適用するには Sticky Notes を再起動してください。",
         "Restart now": "今すぐ再起動",
         "Default font size": "デフォルトのフォントサイズ",
         "Choose Font": "フォントを選択",
         "Search fonts…": "フォントを検索…",
-        "Apply Font to New Notes": "新しいメモにフォントを適用",
         "Apply to New Notes": "新しいメモに適用",
         "Note": "メモ",
         "Default size for new notes": "新しいメモのデフォルトサイズ",
@@ -3405,22 +3640,19 @@ _TRANSLATIONS = {
         "8 hours": "8時間",
         "12 hours": "12時間",
         "24 hours": "24時間",
+        "Disabled": "無効",  # backup interval off (K-116)
         "Backup Now": "今すぐバックアップ",
         "Last backup: {}": "前回のバックアップ: {}",
         "No backup yet": "まだバックアップがありません",
         "Restore from Backup": "バックアップから復元",
         "Notes recovery": "メモの復旧",
         "Some data files could not be read.": "一部のデータファイルを読み込めませんでした。",
-        '"{name}" could not be read and was restored from its backup.':
-            '「{name}」を読み込めなかったため、バックアップから復元しました。',
         '"{name}" could not be read and no valid backup was found.':
             '「{name}」を読み込めず、有効なバックアップも見つかりませんでした。',
         'The damaged file was kept as "{kept}".':
             '破損したファイルは「{kept}」として保存されました。',
         'The damaged file was kept as "{kept}" so no data was overwritten.':
             '破損したファイルは「{kept}」として保存されたため、データは上書きされませんでした。',
-        "Restore notes from backup dated:\n{}\n\n⚠  Current notes will be replaced!":
-            "次の日付のバックアップからメモを復元します:\n{}\n\n⚠  現在のメモは置き換えられます！",
         "EXPORT / IMPORT": "書き出し / 読み込み",
         "Export to JSON…": "JSONに書き出す…",
         "Import from JSON…": "JSONから読み込む…",
@@ -3430,7 +3662,6 @@ _TRANSLATIONS = {
         "General": "一般",
         "Backup": "バックアップ",
         # snapping
-        "Snapping": "スナップ",
         "Snapping && Tray": "スナップ && トレイ",
         "Tray": "トレイ",
         "Snap to grid": "グリッドにスナップ",
@@ -3454,19 +3685,11 @@ _TRANSLATIONS = {
         "Limit Reached": "上限に達しました",
         "Maximum of {} active notes reached.\nArchive or move some notes to Trash before creating new ones.":
             "アクティブなメモの上限（{} 件）に達しました。\n新しいメモを作成する前に、いくつかをアーカイブまたはゴミ箱に移動してください。",
-        "Maximum of 20 active notes reached.\nMove some notes to Trash before creating new ones.":
-            "アクティブなメモの上限（20件）に達しました。\n新しいメモを作成する前に、いくつかをゴミ箱に移動してください。",
         "Export Complete": "書き出し完了",
         "Export All": "すべて書き出す",
         "Export": "書き出す",
         "There are no archived notes to export.": "書き出せるアーカイブ済みのメモがありません。",
         "Export all archived notes to a JSON file.": "アーカイブ済みのメモをすべてJSONファイルに書き出します。",
-        "Backup saves local “.bak” copies of ALL your notes (active, archived "
-        "and trash), kept next to your data on this computer. Restore brings all "
-        "three back.":
-            "バックアップはすべてのメモ（アクティブ、アーカイブ、ゴミ箱）の"
-            "ローカルな「.bak」コピーを、このコンピューター上のデータの隣に"
-            "保存します。復元するとこの3つすべてが元に戻ります。",
         "Export writes a portable JSON file of your ACTIVE notes (to move to "
         "another computer or re-import). Import always brings notes in as active. "
         "To export archived notes, use “Export All” in the Manager's Archive tab.":
@@ -3478,15 +3701,9 @@ _TRANSLATIONS = {
         "Import Complete": "読み込み完了",
         "Import Failed": "読み込みに失敗しました",
         "Import — Limit Reached": "読み込み — 上限に達しました",
-        "You have {} active note(s). The export file contains {} note(s).\n\nYou can import at most {} note(s).\n\nImport the first {} and skip the rest?":
-            "現在アクティブなメモが {} 件あります。書き出しファイルには {} 件のメモが含まれています。\n\n読み込めるのは最大 {} 件までです。\n\n最初の {} 件を読み込み、残りをスキップしますか？",
-        "Exported {} note(s) to:\n{}": "{} 件のメモを次の場所に書き出しました:\n{}",
-        "Imported {} note(s) successfully.": "{} 件のメモを正常に読み込みました。",
         "Could not read export file:\n{}": "書き出しファイルを読み込めませんでした:\n{}",
         "You already have {} active notes — the maximum.\nMove some notes to Trash before importing.":
             "すでにアクティブなメモが {} 件あります — これが上限です。\n読み込む前にいくつかをゴミ箱に移動してください。",
-        "You already have 20 active notes — the maximum.\nMove some notes to Trash before importing.":
-            "すでにアクティブなメモが20件あります — これが上限です。\n読み込む前にいくつかをゴミ箱に移動してください。",
 
         # ---- notifications ----
         "Sticky Notes — Reminder": "Sticky Notes — リマインダー",
@@ -3589,6 +3806,33 @@ _TRANSLATIONS = {
         # ---- keyboard shortcuts (tray + cheat-sheet) ----
         "Keyboard shortcuts…": "キーボードショートカット…",
         "Keyboard shortcuts": "キーボードショートカット",
+
+        # ---- cheat-sheet rows and hints (review K-100) ----
+        "New note": "新しいメモ",
+        "New note from clipboard": "クリップボードから新しいメモ",
+        "Always on top": "常に最前面",
+        "Lock / unlock": "ロック / ロック解除",
+        "Duplicate": "複製",
+        "Export…": "書き出す…",
+        "Move to trash": "ゴミ箱に移動",
+        "Move note": "メモを移動",
+        "Bold / Italic / Underline / Strikethrough": "太字 / 斜体 / 下線 / 取り消し線",
+        "Font size": "フォントサイズ",
+        "Move checklist item ↑ / ↓": "チェックリスト項目を移動 ↑ / ↓",
+        "Indent list / checklist item": "リスト / チェックリスト項目をインデント",
+        "Outdent list / checklist item": "リスト / チェックリスト項目のインデントを戻す",
+        "Exit code block": "コードブロックを終了",
+        "Keyboard shortcuts (this window)": "キーボードショートカット（このウィンドウ）",
+        "Close dialog / manager": "ダイアログ / マネージャーを閉じる",
+
+        # ---- F1 keycap names — as this language's texts name the keys (review K-111) ----
+        "Ctrl": "Ctrl",
+        "Shift": "Shift",
+        "Enter": "Enter",
+        "Click the note's header first": "先にメモのヘッダーをクリック",
+        "Makes it a sub-item of the one above": "上の項目のサブ項目にします",
+        "Plain Ctrl+V keeps the source formatting": "通常の Ctrl+V は元の書式を保持します",
+        "Starts a plain line below; plain Enter stays in the block": "下に通常の行を開始します。通常の Enter はブロック内に留まります",
         "Turn these on or off in Settings.": "設定でオン・オフを切り替えられます。",
         # ---- cheat-sheet tabs + section notes (translated via tr(title), so the
         # AST scan in test_i18n_hr_complete can't see them — that test checks the

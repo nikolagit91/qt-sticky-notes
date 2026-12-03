@@ -39,10 +39,10 @@ te = note.text_edit
 doc = te.document()
 
 def line(bn):
-    return doc.findBlockByNumber(bn).text()
+    return doc.findBlockByNumber(bn).text().replace("\u00a0", " ")
 
 def body_struck(bn):
-    b = doc.findBlockByNumber(bn); text = b.text()
+    b = doc.findBlockByNumber(bn); text = b.text().replace("\u00a0", " ")
     skip = 2 if (len(text) > 1 and text[1] == " ") else 1
     probe = QTextCursor(doc)
     probe.setPosition(b.position() + skip)

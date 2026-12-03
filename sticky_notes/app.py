@@ -5,24 +5,20 @@ import sys
 import json
 import signal
 import subprocess
-import uuid
 import shlex
-import shutil
-import datetime
 import time
 
 from PyQt6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel,
-    QLineEdit, QDialog, QComboBox, QCheckBox, QSpinBox, QFileDialog,
-    QMessageBox, QSystemTrayIcon, QMenu, QTabWidget, QTabBar, QListWidget,
-    QTextEdit, QToolTip, QSlider, QTimeEdit, QFrame,
+    QLineEdit, QDialog, QComboBox, QCheckBox, QSpinBox,
+    QMessageBox, QTabWidget, QListWidget, QSlider, QTimeEdit, QFrame,
 )
-from PyQt6.QtCore import Qt, QTimer, QTime, QUrl, QSize, QEvent
+from PyQt6.QtCore import Qt, QTimer, QTime, QUrl, QSize, QEvent, QObject
 from PyQt6.QtGui import QFont, QFontDatabase, QPixmapCache, QDesktopServices
 from PyQt6 import sip
 
 from .config import (
-    DATA_DIR, DATA_FILE, TRASH_FILE, ARCHIVE_FILE, SETTINGS_FILE, APP_VERSION,
+    DATA_DIR, SETTINGS_FILE, APP_VERSION,
     ACTIVE_LIMIT, ARCHIVE_LIMIT, TRASH_LIMIT, DONATE_URL, GITHUB_URL,
 )
 from .icons import create_tray_icon, checkmark_png_path, about_icon_pixmap, coffee_button_icon
@@ -35,13 +31,32 @@ from .manager import NotesManager
 from .ipc import SingleInstance
 from . import x11
 from .reminders import ReminderScheduler
-from .theme_schedule import ThemeScheduler, coerce_hhmm, scheduled_theme_now
-from .i18n import tr, set_language, LANGUAGES
+from .theme_schedule import ThemeScheduler, coerce_hhmm, scheduled_theme_now, next_boundary
+from .i18n import tr, set_language, LANGUAGES, translate_yes_no, apply_to_qt
 
 
 from .app_storage import StorageMixin
 from .app_settings import SettingsMixin
 from .app_tray import TrayMixin
+
+
+class _ArrowsToList(QObject):
+    """Up/Down/PageUp/PageDown typed in a search box move the highlight in its
+    list (hidden, filtered-out rows are skipped by the list itself), while the
+    cursor stays in the box so typing goes on. A QLineEdit ignores those keys,
+    so without this the arrows did nothing until a click in the list."""
+    _KEYS = (Qt.Key.Key_Up, Qt.Key.Key_Down, Qt.Key.Key_PageUp, Qt.Key.Key_PageDown)
+
+    def __init__(self, search, lst):
+        super().__init__(search)
+        self._lst = lst
+        search.installEventFilter(self)
+
+    def eventFilter(self, obj, event):
+        if event.type() == QEvent.Type.KeyPress and event.key() in self._KEYS:
+            QApplication.sendEvent(self._lst, event)
+            return True
+        return super().eventFilter(obj, event)
 
 
 class StickyNotesApp(StorageMixin, SettingsMixin, TrayMixin, QApplication):
@@ -128,6 +143,7 @@ class StickyNotesApp(StorageMixin, SettingsMixin, TrayMixin, QApplication):
         self._theme_dark_start    = "20:00"  # auto mode: dark period start (HH:MM)
         self._theme_dark_end      = "07:00"  # auto mode: dark period end   (HH:MM)
         self._theme_override      = None     # manual flip while in auto; MEMORY ONLY
+        self._theme_override_until = None    # wall-clock moment the override expires (K-91)
         self._default_font_size   = 13
         self._backup_timer = QTimer(self)
         self._backup_timer.timeout.connect(self._force_backup)
@@ -164,6 +180,7 @@ class StickyNotesApp(StorageMixin, SettingsMixin, TrayMixin, QApplication):
         except Exception:
             pass
         set_language(self._language)
+        apply_to_qt(self)   # Qt's own texts (right-click menu, OK…) too (K-108)
         # Auto mode: the app must be BORN in the scheduled theme (no flash of the
         # wrong one) — compute the effective theme before the first apply.
         if self._theme_mode == "auto":
@@ -220,19 +237,6 @@ class StickyNotesApp(StorageMixin, SettingsMixin, TrayMixin, QApplication):
 
     def _handle_signal(self, signum, frame):
         QTimer.singleShot(0, self.quit_app)
-
-    def _default_note_color(self) -> str:
-        """Starting fill for a brand-new note, per the active chrome theme.
-        Dark theme starts notes dark; auto-contrast makes them readable.
-
-        NOT the path create_new_note takes. Since per-theme note colours landed,
-        a new note gets `color="#fff59d"` + an empty dark slot, and _effective_color
-        derives the dark default at paint time — so the value below is computed a
-        second time, independently, further down. Keep the two in step: this method
-        is what test_theme_startup / test_dark_palette assert against, so changing
-        the dark default in only one of the two places fails there rather than
-        silently shipping two different "defaults"."""
-        return "#2b2b30" if self._theme == "dark" else "#fff59d"
 
     # ── Tray ──────────────────────────────────────────────────────────────────
     def create_new_note(self, content: str = "", color: str = None, color_dark: str = None, width: int = None, height: int = None, origin: "StickyNote" = None) -> "StickyNote":
@@ -437,8 +441,9 @@ class StickyNotesApp(StorageMixin, SettingsMixin, TrayMixin, QApplication):
             n.update()
 
     def _set_theme(self, name: str) -> None:
-        """Historical entry point: pick a FIXED theme. Kept because existing
-        tests and call sites use it; new code goes through _set_theme_mode."""
+        """Historical entry point: pick a FIXED theme. Only tests call it now (the
+        app goes through _set_theme_mode / _toggle_theme); a one-line shortcut
+        onto that same real path, so those tests exercise what users trigger."""
         self._set_theme_mode("dark" if name == "dark" else "light")
 
     def _set_theme_mode(self, mode: str) -> None:
@@ -476,6 +481,8 @@ class StickyNotesApp(StorageMixin, SettingsMixin, TrayMixin, QApplication):
         opposite = "light" if self._theme == "dark" else "dark"
         if self._theme_mode == "auto":
             self._theme_override = opposite
+            self._theme_override_until = next_boundary(
+                self._theme_scheduler._now(), self._theme_dark_start, self._theme_dark_end)
             self._apply_effective_theme(opposite)
         else:
             self._set_theme_mode(opposite)
@@ -1434,7 +1441,19 @@ X-GNOME-Autostart-enabled=true
                 for i in range(lst.count()):
                     item = lst.item(i)
                     item.setHidden(text.lower() not in item.text().lower())
+                # Keep the highlight on something the user can see: filtering
+                # used to leave the OLD font highlighted though hidden, so Select
+                # / Enter kept it (review 2026-11 K-83).
+                cur = lst.currentItem()
+                if cur is None or cur.isHidden():
+                    for i in range(lst.count()):
+                        if not lst.item(i).isHidden():
+                            lst.setCurrentRow(i)
+                            break
             search.textChanged.connect(on_search)
+            # The cursor starts in the search box; its arrows drive the list.
+            _ArrowsToList(search, lst)
+            search.setFocus()
 
             def confirm():
                 if lst.currentItem():
@@ -1451,6 +1470,11 @@ X-GNOME-Autostart-enabled=true
             btn_cancel = QPushButton(tr("Cancel"))
             btn_cancel.setStyleSheet(_btn_secondary())
             btn_cancel.clicked.connect(picker.reject)
+            # Enter (from the search box or the list) = Select. With no explicit
+            # default Qt picked Cancel, the first button in the tab chain
+            # (review 2026-11 K-83). Esc still cancels.
+            btn_ok.setDefault(True)
+            btn_cancel.setAutoDefault(False)
             btn_row.addStretch()
             btn_row.addWidget(btn_cancel)
             btn_row.addWidget(btn_ok)
@@ -1580,7 +1604,9 @@ X-GNOME-Autostart-enabled=true
         fl.addWidget(_ac_sep)
         fl.addSpacing(10)
 
-        ac_chk = QCheckBox(tr("Adjust text & icon colour to note background"))
+        # "&&": a lone "&" in a button label is a Qt mnemonic marker — it would
+        # vanish and underline the space instead (review K-102).
+        ac_chk = QCheckBox(tr("Adjust text & icon colour to note background").replace("&", "&&"))
         ac_chk.setStyleSheet(
             f"QCheckBox {{ font-size: 13px; color: {UI.TEXT}; }}"
             "QCheckBox::indicator { width: 18px; height: 18px; }")
@@ -1712,11 +1738,15 @@ X-GNOME-Autostart-enabled=true
         sched_lbl = QLabel(tr("Dark from"))
         sched_lbl.setStyleSheet(UI.LABEL_STYLE)
         t_start = QTimeEdit(QTime.fromString(self._theme_dark_start, "HH:mm"))
+        t_start.setObjectName("theme_dark_start")
         t_start.setDisplayFormat("HH:mm")
+        t_start.setWrapping(True)       # a time of day wraps like a clock: 23 <-> 00
         until_lbl = QLabel(tr("until"))
         until_lbl.setStyleSheet(UI.LABEL_STYLE)
         t_end = QTimeEdit(QTime.fromString(self._theme_dark_end, "HH:mm"))
+        t_end.setObjectName("theme_dark_end")
         t_end.setDisplayFormat("HH:mm")
+        t_end.setWrapping(True)
         sched_row.addWidget(sched_lbl)
         sched_row.addStretch()
         sched_row.addWidget(t_start)
@@ -1733,13 +1763,26 @@ X-GNOME-Autostart-enabled=true
         _sched_hint.setVisible(self._theme_mode == "auto")
         al.addWidget(_sched_hint)
 
-        def on_sched_time(_t):
+        def on_sched_time(edit):
             self._theme_dark_start = t_start.time().toString("HH:mm")
             self._theme_dark_end   = t_end.time().toString("HH:mm")
             self._save_backup_settings()
+            if self._theme_override:
+                # A running tray override lasts until the next boundary of the
+                # NEW schedule; the one frozen at toggle time may no longer be a
+                # boundary at all (review K-97). If the edit flips the verdict,
+                # _tick still ends the override as before.
+                self._theme_override_until = next_boundary(
+                    self._theme_scheduler._now(), self._theme_dark_start, self._theme_dark_end)
+            before = self._theme
             self._theme_scheduler._tick()   # effect now, not in <=60 s
-        t_start.timeChanged.connect(on_sched_time)
-        t_end.timeChanged.connect(on_sched_time)
+            if self._theme != before and edit.hasFocus():
+                # The flip rebuilds this content on the next event-loop turn
+                # and deletes the field being edited — the next arrow press
+                # went nowhere (review K-92). The rebuild puts focus back.
+                dlg._refocus = (edit.objectName(), edit.currentSection())
+        t_start.timeChanged.connect(lambda _t: on_sched_time(t_start))
+        t_end.timeChanged.connect(lambda _t: on_sched_time(t_end))
 
         def on_theme_changed(_i):
             mode = theme_combo.currentData()
@@ -1861,7 +1904,7 @@ X-GNOME-Autostart-enabled=true
             (tr("1 hour"), 60),     (tr("2 hours"), 120),
             (tr("4 hours"), 240),   (tr("8 hours"), 480),
             (tr("12 hours"), 720),  (tr("24 hours"), 1440),
-            ("Disabled", 0),
+            (tr("Disabled"), 0),
         ]
         for label, minutes in intervals:
             interval_combo.addItem(label, minutes)
@@ -1942,9 +1985,24 @@ X-GNOME-Autostart-enabled=true
         # a live-theme rebuild by _pending_restart (scale/language pending).
         restart_btn.setVisible(self._pending_restart)
 
+        # Enter must never press a button on its own: with no explicit default
+        # Qt made the first one in the tab chain — the UI-scale "−" — the
+        # default, so Enter right after opening staged a smaller scale (review
+        # 2026-11 K-86). Settings applies everything live; Close/Esc dismiss.
+        # Here, not in show_settings: a live retheme rebuilds these buttons.
+        for _b in dlg.findChildren(QPushButton):
+            _b.setAutoDefault(False)
+
         tabs.setCurrentIndex(active_tab)
         dlg._tabs = tabs
         dlg._retheme = lambda: self._build_settings_content(dlg, dlg._tabs.currentIndex())
+        refocus = getattr(dlg, "_refocus", None)
+        dlg._refocus = None
+        if refocus is not None:
+            field = dlg.findChild(QTimeEdit, refocus[0])
+            if field is not None:
+                field.setFocus()
+                field.setCurrentSection(refocus[1])
 
     # The cheat-sheet sets its own type sizes, deliberately larger than the app's
     # dense chrome: tabs freed the vertical room the single long column used to
@@ -1958,8 +2016,11 @@ X-GNOME-Autostart-enabled=true
     _CHEAT_HINT_PX   = 13
 
     def _keycap(self, text: str) -> QLabel:
-        """A single raised keycap label (cheat-sheet style B)."""
-        cap = QLabel(text)
+        """A single raised keycap label (cheat-sheet style B). Ctrl/Shift/Enter
+        carry the language's own names, as its tooltips and notes write them
+        (de "Strg", fr "Maj" — review K-111)."""
+        names = {"Ctrl": tr("Ctrl"), "Shift": tr("Shift"), "Enter": tr("Enter")}
+        cap = QLabel(names.get(text, text))
         cap.setStyleSheet(
             f"background:{UI.SURFACE}; border:1px solid {UI.BORDER};"
             f"border-bottom:3px solid {UI.BORDER}; border-radius:6px;"
@@ -2007,7 +2068,7 @@ X-GNOME-Autostart-enabled=true
             for row in rows:
                 line = QHBoxLayout()
                 line.setContentsMargins(0, 0, 0, 0)
-                lbl = QLabel(row["label"])
+                lbl = QLabel(tr(row["label"]))
                 lbl.setStyleSheet(label_style)
                 line.addWidget(lbl)
                 line.addStretch()
@@ -2026,8 +2087,15 @@ X-GNOME-Autostart-enabled=true
             # Push short tabs' rows to the top so the window doesn't resize as
             # the user moves between tabs of different lengths.
             v.addStretch()
-            tabs.addTab(page, tr(title))
+            # "&&": tab labels read a lone "&" as a mnemonic ("Text & lists" showed
+            # as "Text_lists") (review K-102).
+            tabs.addTab(page, tr(title).replace("&", "&&"))
 
+        # Long translated rows were cut off (review K-100): the explicit minimum
+        # width above stops the layout from enforcing its own, and Qt's first-show
+        # size for this word-wrapping layout came out narrower than the widest
+        # row. Raise the minimum to the content's measured minimum.
+        dlg.setMinimumWidth(max(dlg.minimumWidth(), dlg.minimumSizeHint().width()))
         self._show_window(dlg)
 
     def show_backups(self):
@@ -2086,6 +2154,7 @@ X-GNOME-Autostart-enabled=true
             confirm.setStandardButtons(
                 QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
             confirm.setDefaultButton(QMessageBox.StandardButton.No)
+            translate_yes_no(confirm)
             if confirm.exec() != QMessageBox.StandardButton.Yes:
                 return
             if self.restore_backup(tag):
@@ -2183,6 +2252,13 @@ X-GNOME-Autostart-enabled=true
         ok = QPushButton(tr("OK"))
         ok.setStyleSheet(_btn_secondary(min_w=80))
         ok.clicked.connect(dlg.accept)
+        # OK is the button Enter presses, and the focus starts on it. Without
+        # this the focus went to the first button in the tab chain — the donate
+        # button — and in a QDialog Enter presses the focused button: Enter, the
+        # usual reflex to dismiss, opened Ko-fi (review 2026-11 K-81). Donate
+        # stays reachable with Tab.
+        ok.setDefault(True)
+        ok.setFocus()
 
         layout.addWidget(icon_lbl)
         layout.addSpacing(10)

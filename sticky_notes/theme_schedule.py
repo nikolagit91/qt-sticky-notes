@@ -15,7 +15,7 @@ toggle while in auto mode sets app._theme_override (memory only, never on
 disk); this scheduler clears it when the schedule crosses a boundary.
 """
 
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from PyQt6.QtCore import QTimer
 
@@ -62,6 +62,29 @@ def scheduled_theme_now(start_str: str, end_str: str, now=None) -> str:
                            _minutes(coerce_hhmm(end_str, "07:00")))
 
 
+def next_boundary(now, start_str: str, end_str: str):
+    """The first wall-clock moment after `now` at which the schedule flips
+    (dark start or dark end), or None when the dark period is empty.
+
+    A tray override expires at this moment. Comparing against a fixed moment,
+    not "did the verdict change between two ticks", is what survives a suspend
+    across BOTH boundaries: the verdict is then the same before and after the
+    sleep, so a tick-to-tick comparison never sees the boundary (review K-91)."""
+    start = coerce_hhmm(start_str, "20:00")
+    end = coerce_hhmm(end_str, "07:00")
+    if start == end:
+        return None
+    base = now.replace(second=0, microsecond=0)
+    candidates = []
+    for hhmm in (start, end):
+        m = _minutes(hhmm)
+        t = base.replace(hour=m // 60, minute=m % 60)
+        if t <= now:
+            t += timedelta(days=1)
+        candidates.append(t)
+    return min(candidates)
+
+
 class ThemeScheduler:
     """Owns the poll timer; the app creates one and calls start().
 
@@ -84,10 +107,14 @@ class ThemeScheduler:
         if getattr(app, "_theme_mode", "light") != "auto":
             self._last_verdict = None   # forget stale state across mode hops
             return
+        now = self._now()
         verdict = scheduled_theme_now(app._theme_dark_start,
-                                      app._theme_dark_end, now=self._now())
+                                      app._theme_dark_end, now=now)
         if self._last_verdict is not None and verdict != self._last_verdict:
             app._theme_override = None  # boundary crossed -> override expires
+        until = getattr(app, "_theme_override_until", None)
+        if app._theme_override and until is not None and now >= until:
+            app._theme_override = None  # boundary passed while asleep (K-91)
         self._last_verdict = verdict
         desired = app._theme_override or verdict
         if desired != app._theme:

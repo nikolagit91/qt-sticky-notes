@@ -82,6 +82,9 @@ class ReminderScheduler:
             QApplication.alert(note, 0)   # dash/overview attention as a fallback
         except RuntimeError:
             pass
+        # A hidden note is now shown: an open Manager must stop showing the
+        # "hidden" eye, whose click would hide it again (review O-15).
+        self._app._refresh_manager()
         _play_alarm_sound()   # short system alarm; best-effort, never fatal
 
         title = tr("Sticky Notes — Reminder")

@@ -119,16 +119,18 @@ te.select_block_text(b)
 te.toggle_code_block()
 check("checklist: code block does not restyle the box", not box_is_mono(doc, b))
 
-# ── 5. Backspace next to the marker on a line WITH text keeps the WHOLE prefix ─
+# ── 5. Backspace next to the marker on a line WITH text never leaves a broken
+# prefix: it takes the WHOLE "☐ " off and keeps the text, like a bullet (user
+# request 2026-11-23; more in test_checklist_backspace_after_box.py) ─────────
 te, doc = fresh("bread")
 te.toggle_checklist()
 b = doc.findBlockByNumber(0)
 c = te.textCursor(); c.setPosition(b.position() + 2)   # right after "☐ "
 te.setTextCursor(c)
 backspace(te)
-check("checklist: Backspace at text start keeps the full '☐ ' prefix",
-      doc.findBlockByNumber(0).text().startswith(CHECK_EMPTY + " "))
-check("checklist: ...and keeps the text", "bread" in doc.findBlockByNumber(0).text())
+check("checklist: Backspace at text start takes the whole '☐ ' prefix off",
+      doc.findBlockByNumber(0).text().replace("\u00a0", " ") == "bread")
+check("checklist: ...and keeps the text", "bread" in doc.findBlockByNumber(0).text().replace("\u00a0", " "))
 
 # ── 6. Backspace on an EMPTY checklist line drops the box → plain line ────────
 te, doc = fresh("")
@@ -137,28 +139,22 @@ c = te.textCursor(); c.movePosition(QTextCursor.MoveOperation.EndOfBlock)
 te.setTextCursor(c)
 backspace(te)
 check("checklist: Backspace on an empty item drops the box",
-      doc.findBlockByNumber(0).text()[:1] not in (CHECK_EMPTY, CHECK_DONE))
+      doc.findBlockByNumber(0).text().replace("\u00a0", " ")[:1] not in (CHECK_EMPTY, CHECK_DONE))
 
-# ── 6b. Delete (forward) from IN FRONT of the box must not eat it ────────────
-te, doc = fresh("bread")
-te.toggle_checklist()
-b = doc.findBlockByNumber(0)
-c = te.textCursor(); c.setPosition(b.position())          # caret in front of the box
-te.setTextCursor(c)
-delete_key(te)
-check("checklist: Delete in front of the box keeps the '☐ ' prefix",
-      doc.findBlockByNumber(0).text().startswith(CHECK_EMPTY + " "))
-check("checklist: ...and keeps the text", "bread" in doc.findBlockByNumber(0).text())
-
-# ── 6c. Delete between box and space must not eat the space ──────────────────
-te, doc = fresh("bread")
-te.toggle_checklist()
-b = doc.findBlockByNumber(0)
-c = te.textCursor(); c.setPosition(b.position() + 1)
-te.setTextCursor(c)
-delete_key(te)
-check("checklist: Delete between box and space keeps the prefix",
-      doc.findBlockByNumber(0).text().startswith(CHECK_EMPTY + " "))
+# ── 6b/6c. The caret can't stand on the box any more (2026-11-23: it lands at
+# the text start, see test_checklist_caret_text_start.py) — so a Delete there
+# never reaches the prefix, it edits the text ───────────────────────────────
+for col, where in ((0, "in front of the box"), (1, "between box and space")):
+    te, doc = fresh("bread")
+    te.toggle_checklist()
+    b = doc.findBlockByNumber(0)
+    c = te.textCursor(); c.setPosition(b.position() + col)
+    te.setTextCursor(c)
+    delete_key(te)
+    check(f"checklist: caret put {where} → Delete keeps the '☐ ' prefix",
+          doc.findBlockByNumber(0).text().replace("\u00a0", " ").startswith(CHECK_EMPTY + " "))
+    check(f"checklist: ...and edits the text from its start",
+          doc.findBlockByNumber(0).text().replace("\u00a0", " ") == CHECK_EMPTY + " read")
 
 # ── 6d. Delete AT the text start still edits text normally (not over-protected) ─
 te, doc = fresh("bread")
@@ -168,7 +164,7 @@ c = te.textCursor(); c.setPosition(b.position() + 2)
 te.setTextCursor(c)
 delete_key(te)
 check("checklist: Delete at text start still deletes a text char",
-      doc.findBlockByNumber(0).text() == CHECK_EMPTY + " read")
+      doc.findBlockByNumber(0).text().replace("\u00a0", " ") == CHECK_EMPTY + " read")
 
 # ── 6e. Delete on an EMPTY item still drops the box (no lost convenience) ────
 te, doc = fresh("")
@@ -178,13 +174,13 @@ c = te.textCursor(); c.setPosition(b.position())
 te.setTextCursor(c)
 delete_key(te)
 check("checklist: Delete on an empty item drops the box",
-      doc.findBlockByNumber(0).text()[:1] not in (CHECK_EMPTY, CHECK_DONE))
+      doc.findBlockByNumber(0).text().replace("\u00a0", " ")[:1] not in (CHECK_EMPTY, CHECK_DONE))
 
 # ── 7. Backspace on a CHECKED item still removes the whole row (kept feature) ─
 te, doc = fresh("done thing")
 te.toggle_checklist()
 te.toggle_checkbox(doc.findBlockByNumber(0).position())
-check("checklist: item is now checked", doc.findBlockByNumber(0).text()[:1] == CHECK_DONE)
+check("checklist: item is now checked", doc.findBlockByNumber(0).text().replace("\u00a0", " ")[:1] == CHECK_DONE)
 c = te.textCursor(); c.movePosition(QTextCursor.MoveOperation.EndOfBlock)
 te.setTextCursor(c)
 backspace(te)

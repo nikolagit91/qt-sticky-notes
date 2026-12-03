@@ -108,7 +108,7 @@ check("unticked box drawn in the dark-note ink", shown(doc, box1())[0] == INK_D)
 check("ticked box drawn in the dark-note ink", shown(doc, box2())[0] == INK_D)
 check("done item text drawn in the dark-note ink, dark-note fade",
       shown(doc, done_text()) == (INK_D, 165))
-check("palette colour drawn as its dark twin", shown(doc, 8)[0] == theme.palette_display("#1565c0", True))
+check("palette colour drawn as its dark twin", shown(doc, 8)[0] == theme.display_colour("#1565c0", True))
 
 # ── what is stored: the light-note look, unchanged by the flip ────────────────
 check("link stored in the light-note link colour", stored(doc, 0)[0] == WEB_L)

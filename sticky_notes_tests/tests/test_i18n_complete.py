@@ -26,8 +26,14 @@ for f in sorted(glob.glob(os.path.join(_ROOT, "sticky_notes", "*.py"))):
                 and isinstance(node.args[0].value, str) and node.args[0].value):
             tr_literals.add(node.args[0].value)
 
-# Cheat-sheet translates data (titles/notes) — invisible to the tr() scan above.
+# Cheat-sheet translates data (titles/notes, row labels and hints) — invisible to
+# the tr() scan above, which only sees tr("literal") (K-100: rows stayed English).
 cheat = {t for t, _ in shortcuts.sections()} | set(shortcuts.SECTION_NOTES.values())
+for _, rows in shortcuts.sections():
+    for row in rows:
+        cheat.add(row["label"])
+        if row.get("hint"):
+            cheat.add(row["hint"])
 required = tr_literals | cheat
 
 codes = [c for c, _ in LANGUAGES if c != "en"]

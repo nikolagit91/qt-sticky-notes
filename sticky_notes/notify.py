@@ -22,6 +22,9 @@ try:
     _HAS_DBUS = True
 except ImportError:
     _HAS_DBUS = False
+    # The @pyqtSlot(QDBusMessage) decorators below run at import time; without
+    # this the whole app died with NameError instead of degrading (K-117).
+    QDBusMessage = object
 
 _NOTIFY_SERVICE = "org.freedesktop.Notifications"
 _NOTIFY_PATH    = "/org/freedesktop/Notifications"
@@ -76,9 +79,6 @@ class Notifier(QObject):
                         "NotificationClosed", self._on_closed)
         except Exception as e:
             print(f"[notify] action routing unavailable (notifications still work): {e}")
-
-    def is_available(self) -> bool:
-        return self._iface is not None
 
     def send(self, summary: str, body: str, actions=None, on_action=None,
              icon: str = "sticky-notes", timeout: int = -1):

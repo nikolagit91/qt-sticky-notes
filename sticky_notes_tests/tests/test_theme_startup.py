@@ -27,11 +27,12 @@ def check(name, cond):
 app = StickyNotesApp(sys.argv[:1])
 app._snap_to_grid = app._snap_to_notes = app._snap_size = False
 
-# default note colour follows theme
+# default note colour follows theme — checked on a real new note, not on a
+# separate copy of the rule (review 2026-11: _default_note_color removed)
 app._theme = "light"
-check("light default note colour", app._default_note_color() == "#fff59d")
+nl = app.create_new_note()
+check("new note uses light default", nl is not None and nl.color == "#fff59d")
 app._theme = "dark"
-check("dark default note colour", app._default_note_color() == "#2b2b30")
 
 # a new note with no explicit colour picks up the theme default
 n = app.create_new_note()

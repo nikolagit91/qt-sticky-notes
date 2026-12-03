@@ -1,5 +1,6 @@
 """Reusable note sub-widgets: the text editor and the draggable header."""
 
+import math
 import os
 import re
 import subprocess
@@ -7,24 +8,23 @@ import time
 from contextlib import contextmanager
 
 from PyQt6.QtWidgets import QTextEdit, QFrame, QWidget, QApplication, QPushButton, QMessageBox
-from PyQt6.QtCore import Qt, QUrl, QPoint, QRect, QRectF, QSize, pyqtSignal, QTimer
+from PyQt6.QtCore import Qt, QUrl, QPoint, QRect, QRectF, QSize, pyqtSignal, QTimer, QMimeData
 from PyQt6.QtGui import (
     QTextBlockFormat, QTextCharFormat, QTextFormat, QColor, QDesktopServices,
     QTextCursor, QPainter, QPen, QPixmap, QAction, QKeySequence, QBrush, QIcon,
-    QTextListFormat, QFontMetricsF, QDragLeaveEvent, QSyntaxHighlighter,
+    QTextListFormat, QFontMetrics, QFontMetricsF, QDragLeaveEvent, QSyntaxHighlighter,
+    QFontDatabase, QFontInfo, QTextDocument,
 )
 
 from .i18n import tr
 from .icons import _make_lock_icon, _SVG_COPY, _HAS_SVG
-from .theme import LINK_COLORS, link_color, display_colour, store_colour, DARK_INK
+from .theme import LINK_COLORS, link_color, display_colour, store_colour, DARK_INK, LIGHT_INK
 
 # Matches http(s):// URLs and bare www. URLs in pasted plain text.
 _URL_RE = re.compile(r'(https?://[^\s]+|www\.[^\s]+)')
-# Light-note link colours — the colour the document STORES; on a dark note the
-# editor draws the dark-note variant from theme.LINK_COLORS (drawn_colour).
+# Light-note web-link colour — the colour the document STORES; on a dark note
+# the editor draws the dark-note variant from theme.LINK_COLORS (drawn_colour).
 _LINK_COLOR_WEB    = LINK_COLORS["web"][0]      # http/https — familiar blue
-_LINK_COLOR_FOLDER = LINK_COLORS["folder"][0]   # local folders — warm amber
-_LINK_COLOR_FILE   = LINK_COLORS["file"][0]     # local files — violet
 _TRAIL_PUNCT = ').,;:!?]}\'"'
 
 # Inline checklist: the box is a single clickable glyph at the start of a line,
@@ -35,16 +35,34 @@ _TRAIL_PUNCT = ').,;:!?]}\'"'
 CHECK_EMPTY = "\u2610"          # ☐
 CHECK_DONE  = "\u2611"          # ☑
 CHECK_HREF  = "x-sticky-check"
+# The space after the box is a NO-BREAK space: a plain one was a break
+# opportunity, so a long word that didn't fit moved whole to the next line and
+# left the box alone on the first (user report 2026-11-29). Copies carry a plain
+# space (Qt's toPlainText maps it); notes saved with a plain one convert on load.
+CHECK_SPACE = "\u00a0"
 # List indentation: bullet lists get their offset from the QTextList
 # (level × LIST_INDENT_WIDTH), checklists are plain lines nudged in by a base
 # left margin. Tuned so the two sit close together instead of "bullet way in,
 # checkbox flush at the edge".
 LIST_INDENT_WIDTH = 22          # was Qt's default 40 — brings bullets in
 CHECK_LEFT_MARGIN = 10          # base inset for checklist lines (was flush at 0)
+# The ☐ glyph is only cap-height tall (13×12 px beside a 12 px "H"), so it is
+# DRAWN this much bigger than its line's text — display only (_InkHighlighter),
+# the stored format keeps the text's size (user request 2026-11-23; 1.25 read
+# as too big on GNOME).
+CHECK_BOX_DRAW_SCALE = 1.15
+# …and drawn this much LOWER (% of its height, QTextCharFormat.baselineOffset):
+# the glyph stands on the baseline and its top is 2 px above the capitals, so
+# the text looked low in the box (user 2026-11-23, picked option C of
+# recomb/box_offset_xcb.png). The row's height doesn't change.
+CHECK_BOX_BASELINE_SHIFT = -12
+LIST_MARKER_GAP = 3             # min px between the note's edge and a list marker (K-12)
 _CHECK_DONE_COLOR = "#9aa0a6"   # LEGACY done grey (items ticked before 2026-10-15)
 # A done item keeps its own colour, faded: rgba round-trips through the saved
 # HTML, so unticking can restore the colour exactly (a fixed grey destroyed it).
-# A little stronger on dark notes, where a faded colour loses contrast fastest.
+# A little stronger on dark notes, where a faded colour loses contrast fastest:
+# the document STORES _DONE_ALPHA (light-note look), the dark one is only drawn
+# (drawn_colour).
 _DONE_ALPHA      = 120
 _DONE_ALPHA_DARK = 165
 _DRAG_LINE_COLOR  = "#2f6fed"   # insertion line during a checklist drag (UI accent)
@@ -201,12 +219,13 @@ class _InkHighlighter(QSyntaxHighlighter):
         self.dark = False
 
     def highlightBlock(self, text):
-        if not self.dark:
+        box_row = text[:1] in (CHECK_EMPTY, CHECK_DONE)
+        if not (self.dark or box_row):
             return
         block = self.currentBlock()
         off = block.position()
         it = block.begin()
-        while not it.atEnd():
+        while self.dark and not it.atEnd():
             frag = it.fragment()
             it += 1
             col = drawn_colour(frag.charFormat(), text, True)
@@ -214,6 +233,61 @@ class _InkHighlighter(QSyntaxHighlighter):
                 nf = QTextCharFormat()
                 nf.setForeground(col)
                 self.setFormat(frag.position() - off, frag.length(), nf)
+        if box_row:
+            # setFormat REPLACES the range's display format, so the box's dark
+            # colour (if any) goes into the same format as its drawn size.
+            nf = self.box_display_format(block)
+            col = drawn_colour(block.begin().fragment().charFormat(), text, True) if self.dark else None
+            if col is not None:
+                nf.setForeground(col)
+            self.setFormat(0, 1, nf)
+
+    def box_display_format(self, block) -> QTextCharFormat:
+        """The box's DRAWN size, baseline and font (no colour) — what
+        highlightBlock lays it out with, and what a checklist row's hanging
+        indent is measured from (NoteTextEdit._box_hang)."""
+        text = block.text()
+        # Size and font come from the item's TEXT (its first letter), so
+        # restyling the text carries the box along like a bullet marker;
+        # an empty item uses the box's own format.
+        box = block.begin().fragment().charFormat()
+        skip = NoteTextEdit._box_len(text)
+        src, first = box, block.position() + skip
+        it = block.begin()
+        while len(text) > skip and not it.atEnd():
+            frag = it.fragment()
+            it += 1
+            if frag.position() <= first < frag.position() + frag.length():
+                src = frag.charFormat()
+                break
+        nf = QTextCharFormat()
+        nf.setFontPointSize(self._point_size(src) * CHECK_BOX_DRAW_SCALE)
+        if CHECK_BOX_BASELINE_SHIFT:
+            nf.setBaselineOffset(CHECK_BOX_BASELINE_SHIFT)
+        # …but never a MONOSPACE font: in one the ☐ is squeezed into the
+        # narrow cell, 10×11 px against 16×15 (measured) — inline code on
+        # the first word (K-31), a note re-fonted to Monospace (K-34). The
+        # box keeps its own font then, or else the note's.
+        pick = src if src.fontFamilies() else box
+        if NoteTextEdit._is_monospace(pick):
+            pick = box if (box.fontFamilies()
+                           and not NoteTextEdit._is_monospace(box)) else None
+        if pick is None:
+            nf.setFontFamilies([self.document().defaultFont().family()])
+        elif pick.fontFamilies():
+            nf.setFontFamilies(pick.fontFamilies())
+        return nf
+
+    def _point_size(self, fmt) -> float:
+        """The box's own size: its point size, a web pixel size in points, or
+        the note's default font."""
+        if fmt.fontPointSize() > 0:
+            return fmt.fontPointSize()
+        px = fmt.font().pixelSize()
+        if px > 0:
+            return px * 72.0 / 96.0
+        pt = self.document().defaultFont().pointSizeF()
+        return pt if pt > 0 else 13.0
 
 
 class NoteTextEdit(QTextEdit):
@@ -271,28 +345,51 @@ class NoteTextEdit(QTextEdit):
         # "bleeds" out of a code block (or the note font into one). See
         # _sync_typing_font_to_caret.
         self.cursorPositionChanged.connect(self._sync_typing_font_to_caret)
+        # The caret never stands on a checklist row's "☐ " (like a bullet
+        # marker, it is not text): see _keep_caret_off_box.
+        self._clamping_caret = False
+        self.cursorPositionChanged.connect(self._keep_caret_off_box)
         # Promote orphaned sub-items (indented lines left with no parent above
         # them) after a deletion — e.g. deleting a parent row, checked or not.
         # Deferred so the document is settled first; guarded so its own reformat
         # (which reports removed == added) never re-triggers it.
         self._promoting = False
         self._reflowing_code = False
+        self._rehanging = False      # _deferred_check_hang is writing
+        self._hang_spans = []        # changed spans waiting for it (cursor pairs)
         self._prev_block_count = self.document().blockCount()
         self.document().contentsChange.connect(self._on_contents_change)
 
     def _on_contents_change(self, pos, removed, added):
-        # Only a NET text removal can orphan a sub-item; a manual indent reports
-        # removed == added (a format reflow), so it won't trip this.
-        if removed > added and not self._promoting:
-            QTimer.singleShot(0, self._promote_orphans)
+        # A NET text removal can orphan a sub-item (its parent went), and so can
+        # a line ADDED between a parent and its sub-item — Enter at the
+        # sub-item's start, a paste (review 2026-11 K-60, second tester run). A
+        # manual indent reports removed == added with the line count unchanged
+        # (a format reflow), so it won't trip this.
+        bc = self.document().blockCount()
+        if ((removed > added or bc != self._prev_block_count)
+                and not self._promoting):
+            QTimer.singleShot(0, self._promote_orphans_after_edit)
         # A line added or removed (block count changed) can move a code region's
         # start/end — re-assert the edge margins so a neighbour never overlaps the
         # box (e.g. Enter then Backspace on the last code line). Deferred + guarded
         # so the margin reflow (which keeps the block count) can't re-trigger it.
-        bc = self.document().blockCount()
         if bc != self._prev_block_count and not self._reflowing_code:
             self._prev_block_count = bc
             QTimer.singleShot(0, self._deferred_code_reflow)
+        # A checklist box is drawn from its row's FIRST letter, live; the row's
+        # hanging indent has to follow it (review 2026-11 K-87). The changed
+        # span is kept in cursors (they move with later edits); one deferred
+        # pass per event-loop turn looks at those rows only.
+        if not self._rehanging:
+            doc = self.document()
+            end = doc.characterCount() - 1
+            lo = QTextCursor(doc); lo.setPosition(min(pos, end))
+            lo.setKeepPositionOnInsert(True)      # text typed AT lo stays inside
+            hi = QTextCursor(doc); hi.setPosition(min(pos + added, end))
+            self._hang_spans.append((lo, hi))
+            if len(self._hang_spans) == 1:
+                QTimer.singleShot(0, self._deferred_check_hang)
         # Code boxes and inline chips are painted wider than the text, so Qt's
         # per-line edit repaint can leave their side/corner pixels stale when an
         # edit shifts or resizes them. A full viewport repaint keeps them correct.
@@ -302,9 +399,15 @@ class NoteTextEdit(QTextEdit):
     def _deferred_code_reflow(self):
         if self._reflowing_code:
             return
+        # Joins the edit that changed the line count (K-58: it was a Ctrl+Z of
+        # its own). Not after Ctrl+Z / Ctrl+Y (redo steps waiting): that step
+        # brought its margins back, and a write would cut the redo history.
+        if self.document().isRedoAvailable():   # (not the count — see above)
+            self.viewport().update()
+            return
         self._reflowing_code = True
         try:
-            self._reflow_code_spacing()
+            self._reflow_code_spacing(join=True)
         finally:
             self._reflowing_code = False
         # A code box is painted wider than the text (out to the note edges), so
@@ -313,19 +416,80 @@ class NoteTextEdit(QTextEdit):
         # viewport repaint so every box redraws in full.
         self.viewport().update()
 
-    def _promote_orphans(self):
+    def _deferred_check_hang(self):
+        """Re-measure the changed checklist rows' hanging indent after an edit and
+        write the ones that no longer match the box as drawn — deleting, cutting
+        or typing in front of a big first letter, Ctrl+Backspace, "More fonts…"
+        with a size: none of them runs the margin sweep, and the box shrank or
+        grew while the indent stayed (further lines far right of the text;
+        review 2026-11 K-87). Joins the edit's undo step, so one Ctrl+Z takes
+        back the letter and the indent together. Not after Ctrl+Z / Ctrl+Y (the
+        step brought its own indent back; a write would cut the redo history) —
+        same rule as _deferred_code_reflow. Writes only what differs: plain
+        typing adds nothing to the history."""
+        spans, self._hang_spans = self._hang_spans, []
+        if not spans or self._rehanging or self.document().isRedoAvailable():
+            return
+        doc = self.document()
+        fixes = []
+        b = doc.findBlock(min(lo.position() for lo, _ in spans))
+        last = doc.findBlock(max(hi.position() for _, hi in spans)).blockNumber()
+        while b.isValid() and b.blockNumber() <= last:
+            if self._is_check_line(b.text()) and not self._is_code_block(b):
+                hang = self._box_hang(b)
+                bf = b.blockFormat()
+                if (abs(bf.leftMargin() - (CHECK_LEFT_MARGIN + hang)) > 1e-6
+                        or abs(bf.textIndent() + hang) > 1e-6):
+                    fixes.append((b.position(), hang))
+            b = b.next()
+        if not fixes:
+            return
+        self._rehanging = True
+        edit = QTextCursor(doc)
+        edit.joinPreviousEditBlock()
+        try:
+            for pos, hang in fixes:
+                c = QTextCursor(doc)
+                c.setPosition(pos)
+                mbf = QTextBlockFormat()
+                mbf.setLeftMargin(CHECK_LEFT_MARGIN + hang)
+                mbf.setTextIndent(-hang)
+                c.mergeBlockFormat(mbf)
+        finally:
+            edit.endEditBlock()
+            self._rehanging = False
+
+    def _promote_orphans_after_edit(self):
+        """The deferred promotion after a deletion JOINS that deletion's undo
+        step: on its own it was a second Ctrl+Z, opened at position 0 — the
+        first Ctrl+Z only re-indented the child and threw the caret to the
+        note's start (review 2026-11 K-24). Not after an undo/redo (redo steps
+        waiting) at all: that step restored a state of the history — joining
+        would rewrite an older step, a step of its own cut the redo history
+        and moved a row the user didn't touch (K-60). isRedoAvailable, not
+        availableRedoSteps: after undoing TYPED text the count says 0 while
+        redo is there (measured)."""
+        if self.document().isRedoAvailable():
+            return
+        self._promote_orphans(join=True)
+
+    def _promote_orphans(self, join: bool = False):
         """Shift orphaned checklist sub-items — indented lines with no parent line
         above them (e.g. after their parent was deleted) — left one level, together
         with their own subtrees, until every indented item has a parent. Snapshot
         per pass so sibling orphans move together (a shifted sibling never becomes
         another's parent). Preserves relative nesting; a no-op when there are no
-        orphans."""
+        orphans. join: merge into the previous undo step (see
+        _promote_orphans_after_edit)."""
         if self._promoting:
             return
         doc = self.document()
         self._promoting = True
         cur = QTextCursor(doc)
-        cur.beginEditBlock()
+        if join:
+            cur.joinPreviousEditBlock()
+        else:
+            cur.beginEditBlock()
         try:
             for _ in range(7):                       # indent is clamped to 0..6
                 orphans = [bn for bn in range(doc.blockCount())
@@ -351,6 +515,46 @@ class NoteTextEdit(QTextEdit):
             self._promoting = False
 
     def keyPressEvent(self, event):
+        if self._typing_first_letter(event):
+            # What's typed here becomes the row's first letter — the box is
+            # drawn from it, so _deferred_check_hang re-measures the indent and
+            # JOINS this step. A plain typed character is no edit block of its
+            # own in Qt, so the join had nothing to join: the indent became a
+            # Ctrl+Z of its own and the first Ctrl+Z left the letter (K-87;
+            # Delete, paste and IME input are blocks already — measured).
+            step = self._undo_anchor()
+            step.beginEditBlock()
+            try:
+                self._key_press(event)
+            finally:
+                step.endEditBlock()
+        else:
+            self._key_press(event)
+        # An edit can bring a checklist row to a caret that didn't move — Delete
+        # on an empty line pulls the row below up, and the caret sat left of its
+        # box (user report 2026-11-23). cursorPositionChanged doesn't fire then.
+        self._keep_caret_off_box()
+        # Not on a bare Shift/Ctrl/Alt press: it moves nothing, but grew a mouse
+        # selection ending at a row's start over the box before the Delete of
+        # Shift+Delete or a capital letter arrived (2026-11-25).
+        if (event.modifiers() & Qt.KeyboardModifier.ShiftModifier
+                and event.key() not in (Qt.Key.Key_Shift, Qt.Key.Key_Control,
+                                        Qt.Key.Key_Alt, Qt.Key.Key_Meta,
+                                        Qt.Key.Key_AltGr)):
+            self._keep_selection_end_off_box()
+
+    def _typing_first_letter(self, event) -> bool:
+        """A typed character with the caret (no selection) at a checklist row's
+        text start — it becomes the row's first letter."""
+        if self.isReadOnly() or not (event.text() and event.text().isprintable()):
+            return False
+        cur = self.textCursor()
+        b = cur.block()
+        t = b.text()
+        return (not cur.hasSelection() and self._is_check_line(t)
+                and cur.position() == b.position() + self._box_len(t))
+
+    def _key_press(self, event):
         # Ctrl+Shift+V pastes PLAIN unformatted text; plain Ctrl+V keeps the
         # source formatting (the standard QTextEdit paste). The right-click menu
         # offers both too.
@@ -363,22 +567,71 @@ class NoteTextEdit(QTextEdit):
             return
 
         # Formatting shortcuts — handled here so the selection is guaranteed
-        # intact when the callback fires.
+        # intact when the callback fires. A locked note is read-only but still
+        # mouse-selectable, so swallow them there (else Ctrl+B bolded a locked
+        # note and saved it — review 2026-11 K-1).
         if event.modifiers() == Qt.KeyboardModifier.ControlModifier:
             cb = self._fmt_shortcuts.get(event.key())
             if cb:
-                cb()
+                if not self.isReadOnly():
+                    cb()
                 return
+
+        # Left / Home on a checklist row never put the caret on the box (the
+        # caret never stands on "☐ ", see _keep_caret_off_box).
+        if self._caret_keys_off_box(event):
+            return
+
+        # A locked note is read-only, but a click still places the caret and keys
+        # still arrive here. Qt's own handling respects read-only (copy works,
+        # nothing is edited); every branch below EDITS — Enter split a locked
+        # line and the note was saved like that (review 2026-11 K-16).
+        if self.isReadOnly():
+            super().keyPressEvent(event)
+            return
 
         # A checked (☑) row is locked: typing/cutting into it is swallowed and any
         # delete that reaches it removes the whole row. Before the checklist keys
         # so Backspace/Delete on a checked row never fall through to them.
-        if not self.isReadOnly() and self._handle_locked_check_keys(event):
+        if self._handle_locked_check_keys(event):
             return
 
         # Checklist editing keys: indent (Tab), reorder (Alt+↑/↓), and the
-        # unchecked-marker guard. Only act on checklist lines / when editable.
-        if not self.isReadOnly() and self._handle_checklist_keys(event):
+        # unchecked-marker guard. Only act on checklist lines.
+        if self._handle_checklist_keys(event):
+            return
+        if self._handle_bullet_tab(event):
+            return
+        if self._delete_joins_check_row(event):
+            return
+
+        # Enter over a selection: the selection goes first (as Delete would),
+        # then Enter acts on the caret it leaves — one Ctrl+Z. Qt replaced the
+        # selection inside the list branch picked by the selection's END line:
+        # a selection from a ☐ row's end to a bullet line's start made the ☐ row
+        # a bullet item too (review 2026-11 K-62).
+        if (event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+                and not (event.modifiers() & (Qt.KeyboardModifier.ShiftModifier
+                                              | Qt.KeyboardModifier.ControlModifier))
+                and self.textCursor().hasSelection()):
+            step = self._undo_anchor()
+            step.beginEditBlock()
+            c = self.textCursor()
+            c.removeSelectedText()
+            self.setTextCursor(c)
+            self._key_press(event)
+            self._apply_check_margins()
+            step.endEditBlock()
+            return
+
+        # Shift+Enter in a ☐ item: a line break INSIDE the item, as Qt does in a
+        # bullet item (U+2028). It fell to the plain-line Enter below (a checklist
+        # row is no Qt list) and started a new PLAIN line, so the Enter after it
+        # gave no box (user decision 2026-11-29, O-6). A ☑ row swallowed it above.
+        if (event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+                and event.modifiers() & Qt.KeyboardModifier.ShiftModifier
+                and not event.modifiers() & Qt.KeyboardModifier.ControlModifier
+                and self._line_break_in_check_item()):
             return
 
         # Checklist: Enter continues the list (new item) or, on an empty item,
@@ -414,6 +667,71 @@ class NoteTextEdit(QTextEdit):
                     self.toggle_code_block()
                     return
 
+        # Backspace at the start of a list item takes it out of the list (Qt's own
+        # rule) — done here so the marker margin (_list_marker_margin) goes with it
+        # in the same undo step; Qt keeps the block format, so the text stayed
+        # pushed right with no marker.
+        if (event.key() == Qt.Key.Key_Backspace
+                and not self.textCursor().hasSelection()):
+            cur = self.textCursor()
+            lst = cur.currentList()
+            if lst is not None and cur.atBlockStart():
+                step = self._begin_user_step()   # Ctrl+Z keeps the caret here
+                lst.remove(cur.block())
+                self._apply_check_margins()
+                step.endEditBlock()
+                return
+            # Backspace at the start of an INDENTED plain line steps it out one
+            # level (Qt's own rule — the 2nd Backspace after a bullet or a box
+            # came off), done here so Ctrl+Z keeps the caret on this line.
+            if (lst is None and cur.atBlockStart() and cur.blockFormat().indent() > 0
+                    and not self._is_code_block(cur.block())):
+                step = self._begin_user_step()
+                bf = cur.blockFormat()
+                bf.setIndent(bf.indent() - 1)
+                cur.setBlockFormat(bf)
+                self._apply_check_margins()
+                step.endEditBlock()
+                return
+
+        # Select all + Delete / Backspace / Cut empties the note COMPLETELY. Qt
+        # keeps the first block's format, so the first item's bullet survived —
+        # and an empty bullet counts as content (K-11), so the empty-note reset
+        # never ran (user report 2026-11-23). Take the list off in the same edit
+        # block; the note's reset then runs and joins it (one Ctrl+Z).
+        sel = self.textCursor()
+        if (sel.hasSelection() and sel.selectionStart() == 0
+                and sel.selectionEnd() >= self.document().characterCount() - 1
+                and (event.key() in (Qt.Key.Key_Backspace, Qt.Key.Key_Delete)
+                     or event.matches(QKeySequence.StandardKey.Cut))):
+            sel.beginEditBlock()
+            super().keyPressEvent(event)
+            c = self.textCursor()
+            lst = c.currentList()
+            if lst is not None and self.document().isEmpty():
+                lst.remove(c.block())
+                bf = c.blockFormat()
+                bf.setIndent(0)
+                c.setBlockFormat(bf)
+            self._apply_check_margins()
+            sel.endEditBlock()
+            return
+
+        # Deleting / cutting a selection that spans lines can take a list's biggest
+        # item with it — the run's shared marker room (K-15) has to shrink in the
+        # SAME undo step, or the rest of the list stayed pushed right.
+        sel = self.textCursor()
+        if (sel.hasSelection()
+                and (event.key() in (Qt.Key.Key_Backspace, Qt.Key.Key_Delete)
+                     or event.matches(QKeySequence.StandardKey.Cut))
+                and self.document().findBlock(sel.selectionStart())
+                    != self.document().findBlock(sel.selectionEnd())):
+            sel.beginEditBlock()
+            super().keyPressEvent(event)
+            self._apply_check_margins()
+            sel.endEditBlock()
+            return
+
         # Ctrl+Enter exits a code block: drop a fresh PLAIN line AFTER THE WHOLE
         # block (not the current line) and move there. Exiting from a middle line
         # used to split the block in two with a cramped plain line wedged between —
@@ -422,8 +740,7 @@ class NoteTextEdit(QTextEdit):
                 and (event.modifiers() & Qt.KeyboardModifier.ControlModifier)):
             cursor = self.textCursor()
             if self._is_code_block(cursor.block()):
-                revert = self.code_revert_family or self.document().defaultFont().family()
-                cf = QTextCharFormat(); cf.setFontFamilies([revert])
+                cf = QTextCharFormat(); cf.setFontFamilies([self._note_family()])
                 _, last = self.code_region_at(cursor.block())
                 cursor.setPosition(self.document().findBlockByNumber(last).position())
                 cursor.movePosition(QTextCursor.MoveOperation.EndOfBlock)
@@ -442,17 +759,22 @@ class NoteTextEdit(QTextEdit):
                 fmt = QTextBlockFormat(cursor.blockFormat())
                 cf = QTextCharFormat(cursor.charFormat())
                 cf.setBackground(QBrush()); cf.setFontFamilies([CODE_FONT_FAMILY])
+                cursor.beginEditBlock()       # with the reflow: one Ctrl+Z (K-22)
                 cursor.insertBlock(fmt, cf)
-                self.setTextCursor(cursor)
                 self._reflow_code_spacing()   # new interior line → drop stray edge margins
+                cursor.endEditBlock()
+                self.setTextCursor(cursor)
                 return
             lst = cursor.currentList()
             if lst and cursor.block().text() == "":
                 # Empty bullet + Enter → exit list cleanly (no fake event)
+                step = self._begin_user_step()   # Ctrl+Z keeps the caret here
                 lst.remove(cursor.block())
                 block_fmt = cursor.blockFormat()
                 block_fmt.setIndent(0)
                 cursor.setBlockFormat(block_fmt)
+                self._apply_check_margins()       # plain line: drop the marker margin
+                step.endEditBlock()
                 self.setTextCursor(cursor)
                 self.list_exited.emit()   # caret didn't move → refresh toolbar
                 return
@@ -462,14 +784,41 @@ class NoteTextEdit(QTextEdit):
                 # inline-code marker (and its monospace) so the new line is plain.
                 block_fmt = QTextBlockFormat()
                 block_fmt.setIndent(0)
-                cf = QTextCharFormat(cursor.charFormat())
-                if self._is_inline_code(cf):
-                    revert = self.code_revert_family or self.document().defaultFont().family()
-                    cf.setBackground(QBrush()); cf.setFontFamilies([revert])
+                cf = self._without_inline_code(cursor.charFormat())
                 cursor.insertBlock(block_fmt, cf)
                 self.setTextCursor(cursor)
                 return
+            # New list item: Qt gives it the caret's format, so its marker may be
+            # bigger than the copied margin allows — refit in the same undo step.
+            cursor.beginEditBlock()
+            super().keyPressEvent(event)
+            # …inline code included: the new item starts plain, as on a plain
+            # line (K-26) — its typing AND its block format, which the marker
+            # is drawn from (a Monospace disc sat further left, K-32).
+            typing = self.currentCharFormat()
+            if self._is_inline_code(typing):
+                plain = self._without_inline_code(typing)
+                self.textCursor().setBlockCharFormat(plain)
+                self.setCurrentCharFormat(plain)
+            self._apply_check_margins()
+            cursor.endEditBlock()
+            return
 
+        # Qt's own deletes — and typing over a selection — are NOT edit blocks,
+        # and joinPreviousEditBlock joins only a block: the passes that follow
+        # them (the empty-note reset K-11, the code reflow, the orphan promotion)
+        # were a Ctrl+Z of their own — "A", Backspace, Ctrl+Z left the note
+        # empty; Backspace on a code line took two (review 2026-11 K-58, K-59,
+        # measured). In a block they join. Qt doesn't merge consecutive deletes
+        # anyway (measured), so no undo step gets coarser.
+        if (event.key() in (Qt.Key.Key_Backspace, Qt.Key.Key_Delete)
+                or (self.textCursor().hasSelection() and event.text()
+                    and event.text().isprintable())):
+            step = self._undo_anchor()
+            step.beginEditBlock()
+            super().keyPressEvent(event)
+            step.endEditBlock()
+            return
         super().keyPressEvent(event)
 
     # ── Links are atomic / non-editable ─────────────────────────────────────────
@@ -543,7 +892,7 @@ class NoteTextEdit(QTextEdit):
             return
         doc = self.document()
         start, end = cur.selectionStart(), cur.selectionEnd()
-        edit = QTextCursor(doc)
+        edit = self._undo_anchor()
         edit.beginEditBlock()
         pos = start
         while pos < end:
@@ -578,7 +927,7 @@ class NoteTextEdit(QTextEdit):
             return
         doc = self.document()
         start, end = cur.selectionStart(), cur.selectionEnd()
-        edit = QTextCursor(doc)
+        edit = self._undo_anchor()
         edit.beginEditBlock()
         for i in range(start, end):
             if self._link_or_box(i):
@@ -664,6 +1013,33 @@ class NoteTextEdit(QTextEdit):
             return True
         return super().canInsertFromMimeData(source)
 
+    def createMimeDataFromSelection(self):
+        """Copied code keeps its FIRST line's box (review 2026-11 K-30, GNOME
+        2026-11-24). Qt's copy leaves the first block's format out unless the
+        selection starts at the document's start — copying only the code lines
+        of a note with text above them pasted the first one without its box
+        (in the code's light colour). The HTML is rebuilt from a document whose
+        first block has the box again; plain text and ODF stay Qt's."""
+        md = super().createMimeDataFromSelection()
+        cur = self.textCursor()
+        doc = self.document()
+        first = doc.findBlock(cur.selectionStart())
+        if not (cur.hasSelection() and self._is_code_block(first)
+                and doc.findBlock(cur.selectionEnd()) != first):
+            return md     # one code line copies as text (K-30's word rule)
+        tmp = QTextDocument()
+        tmp.setDefaultFont(doc.defaultFont())
+        QTextCursor(tmp).insertFragment(cur.selection())
+        QTextCursor(tmp.begin()).setBlockFormat(first.blockFormat())
+        whole = QTextCursor(tmp)
+        whole.select(QTextCursor.SelectionType.Document)
+        out = QMimeData()
+        for fmt in md.formats():          # QTextEditMimeData fills these lazily
+            if fmt != "text/html":
+                out.setData(fmt, md.data(fmt))
+        out.setHtml(whole.selection().toHtml())
+        return out
+
     def _insert_code_text(self, cursor, text):
         """Paste plain text into a code block keeping EVERY resulting line code.
         Each new line gets the SAME block contract toggle_code_block makes: the
@@ -680,6 +1056,11 @@ class NoteTextEdit(QTextEdit):
         bf.setLeftMargin(CODE_BLOCK_MARGIN)      # inset text off the box edges
         bf.setRightMargin(CODE_BLOCK_MARGIN)
         lines = text.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+        # A checklist box at a line's start would make that line a checklist row
+        # INSIDE the code (K-33): it becomes Markdown's "[ ]" / "[x]", so the
+        # item and its state stay readable as text (review 2026-11 K-39).
+        lines = ["[ ]" + ln[1:] if ln[:1] == CHECK_EMPTY else
+                 "[x]" + ln[1:] if ln[:1] == CHECK_DONE else ln for ln in lines]
         cursor.beginEditBlock()
         for i, line in enumerate(lines):
             if i:
@@ -690,6 +1071,18 @@ class NoteTextEdit(QTextEdit):
         self.viewport().update()             # repaint the box in full
 
     def insertFromMimeData(self, source):
+        """Paste / drop as ONE undo step; then an item whose first letter came
+        from the paste gets a marker that size, with its room (review 2026-11
+        K-17 — 30pt text pasted into an empty bullet kept a 13pt marker)."""
+        start = self.textCursor().selectionStart()
+        edit = self._undo_anchor()
+        edit.beginEditBlock()
+        self._insert_mime(source)
+        self.size_markers_to_text(start, self.textCursor().position(), from_start=True)
+        self._apply_check_margins()
+        edit.endEditBlock()
+
+    def _insert_mime(self, source):
         cursor = self.textCursor()
         if self.touches_locked_check(cursor):
             return   # a checked row is locked — nothing is pasted/dropped into it
@@ -707,7 +1100,10 @@ class NoteTextEdit(QTextEdit):
         # char background), mirroring the code-block case and matching how typing
         # continues inline. Without this the plain-text path inserts it "clean"
         # and splits the span with unformatted text.
-        if source.hasText() and self._is_inline_code(cursor.charFormat()):
+        # Not for checklist rows: they are rows of their own (K-57) — pasted
+        # here they were "qkod☐ x" and boxes that didn't tick (K-61).
+        if (source.hasText() and self._is_inline_code(cursor.charFormat())
+                and not self._pasted_check_rows(source)[0]):
             f = QTextCharFormat()
             f.setFontFamilies([CODE_FONT_FAMILY])
             f.setBackground(_CODE_MARK_BG)     # transparent marker; chip drawn in paintEvent
@@ -755,7 +1151,10 @@ class NoteTextEdit(QTextEdit):
         # bold/large, and that used to leak into the pasted text. URLs still
         # become links. (Ctrl+Shift+V routes here too, via paste_as_plain_text.)
         if source.hasText() and not source.hasHtml():
+            self._check_rows_on_own_lines(cursor, source)
+            start = cursor.selectionStart()
             self._insert_text_linkified(cursor, source.text(), QTextCharFormat())
+            self._make_pasted_boxes_real(start, cursor.position())
             self.setTextCursor(cursor)
             return
 
@@ -783,8 +1182,23 @@ class NoteTextEdit(QTextEdit):
         # knocks out its last item Qt destroys the list object, leaving a dangling
         # reference.
         host_list_fmt = QTextListFormat(host_list.format()) if host_list is not None else None
+        host_empty = not cur.hasSelection() and host_block.length() == 1
+        host_code = self._is_code_block(host_block)
+        host_row = self._is_list_row(host_block)
+        if (not host_empty or host_row) and not host_code:
+            box = self._pasted_box(source)
+            if box is not None and box[1]:
+                self._paste_on_own_lines(cur)
+                start = cur.position()
+                host_empty = True
+                host_list_fmt = None      # the code stays out of the list (K-38)
+        if self._check_rows_on_own_lines(cur, source):
+            start = cur.position()
+            host_empty = True
+            host_list_fmt = None
         super().insertFromMimeData(source)
         end = self.textCursor().position()
+        self._fix_pasted_code_box(source, start, end, host_empty, host_code)
         if host_list_fmt is not None and QTextCursor(
                 self.document().findBlock(start)).currentList() is None:
             c = QTextCursor(self.document())
@@ -792,6 +1206,233 @@ class NoteTextEdit(QTextEdit):
             c.setPosition(end, QTextCursor.MoveMode.KeepAnchor)
             c.createList(host_list_fmt)      # same style/indent as the host line
         self._normalize_pasted_formatting(start, end)
+        self._restyle_pasted_boxes(start, end)
+        self._make_pasted_boxes_real(start, end)
+        # Pasted code (a <pre> box, an inline chip) gets the app's own code form
+        # NOW, inside the paste's undo step — left to the next re-ink, a theme
+        # flip did it and so wrote into the document (review 2026-11 K-18).
+        self.normalize_code_blocks()
+        self.normalize_inline_code()
+
+    def _pasted_check_rows(self, source):
+        """(does any pasted line start with a checklist box, does the first
+        non-empty one) — from the HTML's lines, or the plain text's."""
+        if source.hasHtml():
+            src = QTextDocument()
+            src.setHtml(source.html())
+            lines, b = [], src.begin()
+            while b.isValid():
+                lines.append(b.text())
+                b = b.next()
+        else:
+            lines = source.text().replace("\r\n", "\n").replace("\r", "\n").split("\n")
+        first = next((ln for ln in lines if ln.strip()), "")
+        return any(self._is_check_line(ln) for ln in lines), self._is_check_line(first)
+
+    def _check_rows_on_own_lines(self, cursor, source) -> bool:
+        """Pasted checklist rows go onto lines of their own (review 2026-11
+        K-57, the K-36 rule for code): into a bullet item whenever the paste
+        holds one (a line is one kind of list, never both — K-46), and anywhere
+        else when the paste STARTS with one and the line isn't empty — Qt
+        merged it into the line: "☐ a☐ x", "ab☐ x", "b☐ x" (a box mid-line).
+        Not in a code block (there a box becomes "[ ]", K-39). True = split."""
+        block = self.document().findBlock(cursor.selectionStart())
+        if self._is_code_block(block):
+            return False
+        any_box, first_box = self._pasted_check_rows(source)
+        host_empty = not cursor.hasSelection() and block.length() == 1
+        if ((block.textList() is not None and any_box)
+                or (first_box and (not host_empty or self._is_list_row(block)))):
+            self._paste_on_own_lines(cursor)
+            return True
+        return False
+
+    def _make_pasted_boxes_real(self, start: int, end: int):
+        """A pasted line that starts with ☐ / ☑ is a checklist row: its box
+        gets the box format — the anchor a click toggles — and a ☑ row the done
+        look. Text from another app, or a checklist pasted as plain text
+        (Ctrl+Shift+V), had a box that looked and acted like one (Enter, Tab)
+        but didn't tick on a click (review 2026-11 K-57). Boxes that already
+        are real are left alone (no extra writes)."""
+        doc = self.document()
+        b = doc.findBlock(start)
+        while b.isValid() and b.position() <= end:
+            text = b.text()
+            if self._is_check_line(text) and not self._is_code_block(b):
+                c = QTextCursor(doc)
+                c.setPosition(b.position())
+                c.setPosition(b.position() + 1, QTextCursor.MoveMode.KeepAnchor)
+                fmt = c.charFormat()
+                if not (fmt.isAnchor() and fmt.anchorHref() == CHECK_HREF):
+                    c.setCharFormat(self._box_format(fmt))
+                # A ☑ row gets its done look exactly — a copied one too: its
+                # fade comes back through HTML a shade off (120 → 119, measured).
+                body = b.position() + self._box_len(text)
+                if text[0] == CHECK_DONE and self._lacks_done_look(b, body):
+                    self._set_done_look(b, body, True)
+            b = b.next()
+
+    def _restyle_pasted_boxes(self, start: int, end: int):
+        """Pasted checklist boxes get the box format back. A box is an anchor
+        (CHECK_HREF, so a click toggles it) and Qt's HTML import gives every
+        anchor the link look — the pasted box came in underlined (user
+        2026-11-25, a cut ☑ row pasted on an empty line). Loading a note does
+        the same restyle (normalize_checkboxes); a paste never did."""
+        doc = self.document()
+        runs = []          # collected first: a format change can merge fragments
+        b = doc.findBlock(start)
+        while b.isValid() and b.position() <= end:
+            it = b.begin()
+            while not it.atEnd():
+                f = it.fragment()
+                it += 1
+                fmt = f.charFormat()
+                if (fmt.isAnchor() and fmt.anchorHref() == CHECK_HREF
+                        and start <= f.position() < end):
+                    runs.append((f.position(), f.length(), fmt))
+            b = b.next()
+        for pos, length, fmt in runs:
+            c = QTextCursor(doc)
+            c.setPosition(pos)
+            c.setPosition(pos + length, QTextCursor.MoveMode.KeepAnchor)
+            c.setCharFormat(self._box_format(fmt))
+
+    def _fix_pasted_code_box(self, source, start: int, end: int, host_empty: bool,
+                             host_code: bool = False):
+        """A pasted <pre> box, as Qt inserts it (measured on a bare QTextEdit,
+        2026-11-23): its background lands on every CHARACTER as well as on the
+        block, and — pasted into an empty line of a non-empty note — the first
+        line merges into that line and loses the box. Left so, the K-18 paste
+        rule read those characters as inline code: the first line became inline
+        code and every line carried chips. The code block owns the background:
+        give the merged first line its box back (an EMPTY host line only — a
+        line with text keeps being text) and clear the character copies.
+
+        A box is code only if its text is monospace (a <pre>, the app's own
+        code): a web callout — a paragraph with a background in an ordinary
+        font — became a monospace code block (review 2026-11 K-28, the block
+        twin of the K-18 rule). Its background goes. A code line the paste
+        went INTO (its first and last block) stays code."""
+        doc = self.document()
+        first = doc.findBlock(start)
+        last = doc.findBlock(end)
+        if host_empty and not self._is_code_block(first):
+            box = self._pasted_box(source)
+            if box is not None:
+                c = QTextCursor(first)
+                bf = c.blockFormat()
+                bf.setBackground(box[0])
+                c.setBlockFormat(bf)
+        b = first
+        while b.isValid() and b.position() <= end:
+            host_part = host_code and b in (first, last)
+            if self._is_code_block(b) and not host_part and not self._block_is_monospace(b):
+                c = QTextCursor(b)
+                bf = c.blockFormat()
+                bf.clearBackground()
+                c.setBlockFormat(bf)
+            b = b.next()
+        runs = []
+        b = first
+        while b.isValid() and b.position() <= end:
+            if self._is_code_block(b):
+                it = b.begin()
+                while not it.atEnd():
+                    frag = it.fragment()
+                    it += 1
+                    if frag.charFormat().background().style() != Qt.BrushStyle.NoBrush:
+                        runs.append((frag.position(), frag.length()))
+            b = b.next()
+        for pos, length in runs:          # collected first: writing merges fragments
+            c = QTextCursor(doc)
+            c.setPosition(pos)
+            c.setPosition(pos + length, QTextCursor.MoveMode.KeepAnchor)
+            nf = QTextCharFormat(c.charFormat())
+            nf.clearBackground()
+            c.setCharFormat(nf)
+
+    def _pasted_box(self, source):
+        """The box a rich paste STARTS with — its first line's block
+        background, and whether that text is monospace (code, K-28) — or None."""
+        src = QTextDocument()
+        src.setHtml(source.html())
+        b = src.begin()
+        while b.isValid() and b.text() == "":
+            b = b.next()
+        if b.isValid() and b.blockFormat().background().style() == Qt.BrushStyle.NoBrush:
+            # A copy made in a note puts <!--StartFragment--> INSIDE its
+            # first <p>, so that block's format (the code box) is dropped —
+            # copied code lost its first line's box (review 2026-11 K-30).
+            # Read the box without the markers; only for the very line that
+            # is pasted (the markers may also hide a page's wrappers).
+            raw = QTextDocument()
+            raw.setHtml(source.html().replace("<!--StartFragment-->", "")
+                        .replace("<!--EndFragment-->", ""))
+            r = raw.begin()
+            while r.isValid() and r.text() == "":
+                r = r.next()
+            # ≥ 2 lines only: a word copied out of a code line and pasted
+            # onto an empty line stays a word, as Qt pastes one line.
+            if r.isValid() and r.text() == b.text() and r.next().isValid():
+                b = r
+        if b.isValid() and b.blockFormat().background().style() != Qt.BrushStyle.NoBrush:
+            return QBrush(b.blockFormat().background()), self._block_is_monospace(b)
+        return None
+
+    def _paste_on_own_lines(self, cursor):
+        """Pasted code goes onto lines of its own (review 2026-11 K-36), and so
+        do checklist rows pasted into a bullet item (K-46): Qt merges a paste's
+        first line into the text before the caret — that line became INLINE
+        code, the box began on the second — and its last line into the text
+        after. Removes the selection, then splits off what is
+        left before and after; the caret ends on an empty line between."""
+        cursor.removeSelectedText()
+        if self._is_list_row(cursor.block()):
+            self._own_lines_in_list(cursor)
+        else:
+            if cursor.positionInBlock() > 0:
+                cursor.insertBlock()
+            if cursor.block().length() > 1:
+                cursor.insertBlock()
+                cursor.movePosition(QTextCursor.MoveOperation.PreviousBlock)
+        self.setTextCursor(cursor)
+
+    def _own_lines_in_list(self, cursor):
+        """_paste_on_own_lines in a LIST item (user decision 2026-11-24,
+        review K-38 option A): the code goes OUTSIDE the list — a code block
+        and a list exclude each other (K-33). The item keeps its text above the
+        code; an empty item gives way to it (the list ends there, as Enter on
+        an empty item); text after the caret stays an item below. The caret
+        ends on an empty plain line where the code goes."""
+        block = cursor.block()
+        box_end = self._check_text_start(block)            # None on a bullet item
+        text_start = box_end if box_end is not None else block.position()
+        pos = cursor.position()
+        has_before = pos > text_start
+        has_after = pos < block.position() + block.length() - 1
+        if not has_before and not has_after:               # an empty item
+            if box_end is not None:
+                cursor.setPosition(block.position())
+                cursor.setPosition(box_end, QTextCursor.MoveMode.KeepAnchor)
+                cursor.removeSelectedText()
+        elif not has_before:                               # at its text start: code above
+            cursor.setPosition(block.position())
+            cursor.insertBlock()
+            cursor.movePosition(QTextCursor.MoveOperation.PreviousBlock)
+        else:
+            if has_after:                                  # the rest: an item of its own
+                cursor.insertBlock()
+                if box_end is not None:
+                    base = cursor.charFormat()
+                    cursor.insertText(CHECK_EMPTY, self._box_format(base))
+                    cursor.insertText(CHECK_SPACE, self._plain_format(base))
+                cursor.movePosition(QTextCursor.MoveOperation.PreviousBlock)
+            cursor.movePosition(QTextCursor.MoveOperation.EndOfBlock)
+            cursor.insertBlock()
+        line = cursor.block()
+        if line.textList() is not None:
+            line.textList().remove(line)
+        cursor.setBlockFormat(QTextBlockFormat())          # no indent, no list room
 
     # Qt renders HTML headings (<h1>..<h6>) at a multiple of the default font via
     # a "heading level", NOT an explicit font size — so pasted headings can't be
@@ -851,6 +1492,14 @@ class NoteTextEdit(QTextEdit):
                     col.setAlpha(fg.alpha())
                     f.setForeground(col)
                     changed = True
+            # A char background marks INLINE CODE in this app (_is_inline_code),
+            # but a web page brings its own: a highlight, a white page, a code
+            # chip. Monospace text on one is code (it becomes inline code just
+            # after); any other background is dropped (review 2026-11 K-18).
+            if f.background().style() != Qt.BrushStyle.NoBrush and \
+                    not self._is_monospace(f):
+                f.clearBackground()
+                changed = True
             href = f.anchorHref()
             if f.isAnchor() and href and href != CHECK_HREF:
                 want = link_color(self.link_kind(href), False)   # stored light; drawn per note
@@ -887,6 +1536,36 @@ class NoteTextEdit(QTextEdit):
             QTextCursor(b).setBlockFormat(bf)
             b = b.next()
         guard.endEditBlock()
+
+    def _block_is_monospace(self, block) -> bool:
+        """Is every piece of text in the block monospace (an empty line: its
+        own format)?"""
+        it = block.begin()
+        seen = False
+        while not it.atEnd():
+            frag = it.fragment()
+            it += 1
+            if frag.text().strip():
+                seen = True
+                if not self._is_monospace(frag.charFormat()):
+                    return False
+        return seen or self._is_monospace(block.charFormat())
+
+    # CSS generic names Qt can't resolve to a font of its own (GitHub's <code>
+    # lists ui-monospace first, and Qt then picked a proportional fallback).
+    _GENERIC_MONO = frozenset(("monospace", "ui-monospace", "mono"))
+
+    @classmethod
+    def _is_monospace(cls, fmt) -> bool:
+        """Is pasted text in a fixed-pitch font — any family in its list a
+        generic monospace name or a fixed-pitch installed font, or the font Qt
+        resolves fixed-pitch?"""
+        # fontFamilies() only: the old fontFamily() SEGFAULTS on a format that
+        # has no family (PyQt 6.6 / Qt 6.4, measured).
+        for fam in fmt.fontFamilies() or []:
+            if fam.lower() in cls._GENERIC_MONO or QFontDatabase.isFixedPitch(fam):
+                return True
+        return QFontInfo(fmt.font()).fixedPitch()
 
     @staticmethod
     def link_kind(href: str) -> str:
@@ -931,7 +1610,7 @@ class NoteTextEdit(QTextEdit):
             if bcf.foreground().style() != Qt.BrushStyle.NoBrush and \
                     bcf.foreground().color().name().lower() in self._LINK_COLOR_SET:
                 clean = QTextCharFormat(bcf)
-                clean.setForeground(QColor(self.checkbox_text_color))
+                clean.clearForeground()     # not the ink: a stored ink is drawn as-is (K-64)
                 clean.setAnchor(False)
                 clean.setAnchorHref("")
                 clean.setFontUnderline(False)
@@ -1031,31 +1710,18 @@ class NoteTextEdit(QTextEdit):
         it does NOT inherit the cursor's current character format (bold / large
         size / colour) — inheriting it is exactly what made a plain paste next to
         a bold or large run come out bold and huge. The text takes the note's
-        default body style; URLs are still turned into clickable links."""
+        default body style; URLs are still turned into clickable links.
+
+        The same way as Ctrl+V, with the text alone (_insert_mime's plain
+        branch: locked row, code block, link step-out, linkify) — one undo
+        step and the margin sweep included. A copy of that branch outside the
+        wrap was 7 Ctrl+Z steps in a code block (review 2026-11 K-48)."""
         src = QApplication.clipboard().mimeData()
         if src is None or not src.hasText():
             return
-        cursor = self.textCursor()
-        if self.touches_locked_check(cursor):
-            return   # a checked row is locked
-        # In a code block, keep the paste all-code (same as the rich paste path).
-        if self._is_code_block(self.document().findBlock(cursor.selectionStart())):
-            self._insert_code_text(cursor, src.text())
-            self.setTextCursor(cursor)
-            return
-        # If the cursor sits inside a link, step out to its end first (same guard
-        # as insertFromMimeData) so a link isn't split.
-        if not cursor.hasSelection():
-            pos = cursor.position()
-            left = self._href_right(pos - 1)
-            if left and left == self._href_right(pos):
-                run = self._link_run(pos)
-                if run:
-                    cursor.setPosition(run[1])
-        # A default (empty) char format → the inserted text renders in the note's
-        # default body font, not whatever emphasis the cursor was carrying.
-        self._insert_text_linkified(cursor, src.text(), QTextCharFormat())
-        self.setTextCursor(cursor)
+        text_only = QMimeData()
+        text_only.setText(src.text())
+        self.insertFromMimeData(text_only)
 
     def contextMenuEvent(self, event):
         # Standard right-click menu (Undo/Cut/Copy/Paste/…) plus our own
@@ -1063,17 +1729,26 @@ class NoteTextEdit(QTextEdit):
         # pick formatted paste (the default) or clean unformatted text per paste.
         menu = self.createStandardContextMenu()
         locked = not self.isReadOnly() and self.touches_locked_check()
-        if locked:   # a checked row is locked: copy yes, cut/paste/delete no
+        if locked:   # a checked row is locked: paste no; cut/delete as the keys
             for a in menu.actions():
-                if a.objectName() in ("edit-cut", "edit-paste", "edit-delete"):
+                if a.objectName() == "edit-paste":
                     a.setEnabled(False)
+                elif a.objectName() == "edit-cut":
+                    # cut = Ctrl+X: the row whole (Qt's would leave "☑ mi")
+                    a.triggered.disconnect()
+                    a.triggered.connect(self._cut_touching_locked)
+                elif a.objectName() == "edit-delete":
+                    # delete = the Delete key: the row whole (2026-11-25)
+                    a.triggered.disconnect()
+                    a.triggered.connect(lambda: self._delete_touching_locked(
+                        self.textCursor(), backward=False))
         if not self.isReadOnly():
             plain = QAction(tr("Paste as plain text"), menu)
             cb = QApplication.clipboard().mimeData()
             plain.setEnabled(bool(cb) and cb.hasText() and not locked)
             plain.triggered.connect(self.paste_as_plain_text)
-            # Show shortcut hints that match the keys (Ctrl+V = plain, Ctrl+Shift+V
-            # = formatted). These are display-only here — the menu is transient, so
+            # Show shortcut hints that match the keys (Ctrl+V = formatted, Ctrl+Shift+V
+            # = plain). These are display-only here — the menu is transient, so
             # the actual keys are handled in keyPressEvent, not by these actions.
             plain.setShortcut(QKeySequence("Ctrl+Shift+V"))
             acts = menu.actions()
@@ -1098,10 +1773,8 @@ class NoteTextEdit(QTextEdit):
         a checklist line. The box is a real character, so without this it lands in
         selections and gets restyled with the text (a monospaced box renders
         smaller). Treat it like a list marker: never part of the text."""
-        t = block.text()
-        if self._is_check_line(t):
-            return block.position() + (2 if t[1:2] == " " else 1)
-        return block.position()
+        start = self._check_text_start(block)
+        return block.position() if start is None else start
 
     def select_block_text(self, block):
         """Select a paragraph's TEXT only, excluding the trailing paragraph
@@ -1218,11 +1891,44 @@ class NoteTextEdit(QTextEdit):
             if (pos - self._press_pos).manhattanLength() <= 4:
                 href = self.anchorAt(pos)
                 if href == CHECK_HREF:
-                    block = self.cursorForPosition(pos).block()
-                    self.toggle_checkbox(block.position())
+                    # A locked note (read-only) freezes its boxes too, as it
+                    # does the ☑ button and a row drag (review 2026-11 O-9).
+                    if not self.isReadOnly():
+                        block = self.cursorForPosition(pos).block()
+                        self.toggle_checkbox(block.position())
                 elif href:
                     self.open_link(href)
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._keep_mouse_selection_off_box()
         self._reset_drag()
+
+    def _keep_mouse_selection_off_box(self):
+        """A mouse selection that ENDS on the next checklist row's "☐ " never
+        leaves the box half-taken — what's highlighted is what goes (review
+        2026-11 K-44). Released left of the box / over its left half (the box
+        isn't highlighted): end at the end of the line above, so the line break
+        and the row stay; typing over it gave "☐ X☐ mlijeko" (rows merged, a
+        box mid-line, X in the box's format) and Delete "☐ ☐ mlijeko". Over
+        its right half (highlighted): take the box and its space, so the rows
+        join cleanly. A selection that STARTS on a box is left alone — whole
+        rows still copy with their box. The keyboard side is K-27."""
+        cur = self.textCursor()
+        if not cur.hasSelection():
+            return
+        s, e = cur.selectionStart(), cur.selectionEnd()
+        block = self.document().findBlock(e)
+        text_start = self._check_text_start(block)
+        if text_start is None or e >= text_start or s >= block.position():
+            return
+        new_e = block.position() - 1 if e == block.position() else text_start
+        c = QTextCursor(cur)
+        if cur.position() == e:                  # dragged downwards
+            c.setPosition(cur.anchor())
+            c.setPosition(new_e, QTextCursor.MoveMode.KeepAnchor)
+        else:                                    # the end is the anchor
+            c.setPosition(new_e)
+            c.setPosition(cur.position(), QTextCursor.MoveMode.KeepAnchor)
+        self.setTextCursor(c)
 
     def mouseMoveEvent(self, event):
         if self._drag_block is None:      # not dragging a checklist row
@@ -1246,6 +1952,8 @@ class NoteTextEdit(QTextEdit):
         # pointer enters the link — nothing overrides it, so no throttling or
         # reordering is warranted here.
         href = self._anchor_at_event(event)
+        if href == CHECK_HREF and self.isReadOnly():
+            href = ""                     # a locked note's box doesn't click (O-9)
         on_link = bool(href)
         self.viewport().setCursor(
             Qt.CursorShape.PointingHandCursor if on_link else Qt.CursorShape.IBeamCursor)
@@ -1272,6 +1980,10 @@ class NoteTextEdit(QTextEdit):
     def _ensure_copy_btn(self):
         if self._copy_btn is None:
             b = QPushButton(self.viewport())
+            # NoFocus like every other note button (StickyNote.__init__ sets it
+            # once, before this lazy button exists): a click took the focus — the
+            # caret left the text and Space re-copied (review 2026-11 K-79).
+            b.setFocusPolicy(Qt.FocusPolicy.NoFocus)
             b.setToolTip(tr("Copy"))
             b.setCursor(Qt.CursorShape.PointingHandCursor)
             # Fixed size so the box doesn't change width between the icon and the
@@ -1527,6 +2239,13 @@ class NoteTextEdit(QTextEdit):
     def _is_check_line(text: str) -> bool:
         return text[:1] in (CHECK_EMPTY, CHECK_DONE)
 
+    @staticmethod
+    def _box_len(text: str) -> int:
+        """Characters the box takes at a checklist line's start: "☐" and its
+        space (CHECK_SPACE; a plain one in a note not yet converted) — or a
+        bare "☐" when its space is gone."""
+        return 2 if text[1:2] in (" ", CHECK_SPACE) else 1
+
     def _check_indent(self, bn: int):
         """Indent level of block bn if it is a checklist line, else None — a
         non-checklist line acts as a separator that breaks parent/child chains."""
@@ -1591,7 +2310,7 @@ class NoteTextEdit(QTextEdit):
         c.movePosition(QTextCursor.MoveOperation.NextCharacter,
                        QTextCursor.MoveMode.KeepAnchor, 1)
         c.insertText(CHECK_DONE if checked else CHECK_EMPTY, box_fmt)
-        skip = 2 if (len(text) > 1 and text[1] == " ") else 1
+        skip = self._box_len(text)
         self._set_done_look(block, start + skip, checked)
 
     def _set_done_look(self, block, body_start: int, done: bool):
@@ -1615,7 +2334,7 @@ class NoteTextEdit(QTextEdit):
             own = brush.style() != Qt.BrushStyle.NoBrush
             col = QColor(brush.color()) if own else QColor(self.checkbox_text_color)
             if done:
-                col.setAlpha(self._done_alpha())
+                col.setAlpha(_DONE_ALPHA)
                 fmt.setForeground(col)
             elif own:
                 if col.name() == _CHECK_DONE_COLOR:
@@ -1626,10 +2345,144 @@ class NoteTextEdit(QTextEdit):
             body.setPosition(b, QTextCursor.MoveMode.KeepAnchor)
             body.mergeCharFormat(fmt)
 
-    def _done_alpha(self) -> int:
-        """The fade a done item is STORED with (light-note look); on a dark note
-        it is drawn stronger (_DONE_ALPHA_DARK, drawn_colour)."""
-        return _DONE_ALPHA
+    def style_empty_check_item(self, block, size=None, family=None) -> bool:
+        """An EMPTY checklist item has no text for its box to follow yet (the
+        box is drawn from the item's first letter): a size or font picked there
+        goes into the box and its space now — the empty-bullet marker rule
+        (K-14). Writes only on a real change (no empty Ctrl+Z, K-7)."""
+        text = block.text()
+        if not self._is_check_line(text):
+            return False
+        skip = self._box_len(text)
+        if text[skip:] != "":
+            return False
+        sel = QTextCursor(block)
+        sel.setPosition(block.position() + skip, QTextCursor.MoveMode.KeepAnchor)
+        cur_fmt = sel.charFormat()
+        fmt = QTextCharFormat()
+        if size and cur_fmt.fontPointSize() != size:
+            fmt.setFontPointSize(size)
+        if family and (cur_fmt.fontFamilies() or []) != [family]:
+            fmt.setFontFamilies([family])
+        if fmt.properties():
+            edit = self._undo_anchor()
+            edit.beginEditBlock()
+            sel.mergeCharFormat(fmt)
+            self._apply_check_margins()   # a bigger/smaller box → its row hangs by as much
+            edit.endEditBlock()
+        return True
+
+    def _check_text_start(self, block):
+        """Position where a checklist row's text starts (after "☐ "), or None
+        for any other line."""
+        text = block.text()
+        if not self._is_check_line(text):
+            return None
+        return block.position() + self._box_len(text)
+
+    def _keep_caret_off_box(self):
+        """A collapsed caret that lands on a checklist row's "☐ " (a click left
+        of the box, Up/Down from column 0, a programmatic move) goes to the
+        text start — like a bullet marker, the box is not text (user request
+        2026-11-23). Left/Home are handled as keys (_caret_keys_off_box).
+        Selections are left alone, so whole rows can still be selected and
+        copied with their box."""
+        if self._clamping_caret:
+            return
+        cur = self.textCursor()
+        if cur.hasSelection():
+            return
+        start = self._check_text_start(cur.block())
+        if start is None or cur.position() >= start:
+            return
+        c = QTextCursor(cur)
+        c.setPosition(start)
+        self._clamping_caret = True
+        try:
+            self.setTextCursor(c)
+        finally:
+            self._clamping_caret = False
+
+    def _keep_selection_end_off_box(self):
+        """After a Shift+key: a selection that ENDS on a checklist row's "☐ "
+        (Shift+Up/Down/Right) ends at the text start instead — typing over it
+        ate the box's space ("☐Zkruh", review 2026-11 K-27). Keyboard only: a
+        mouse selection may take whole rows with their box."""
+        cur = self.textCursor()
+        if not cur.hasSelection():
+            return
+        start = self._check_text_start(cur.block())
+        if start is None or cur.position() >= start:
+            return
+        cur.setPosition(start, QTextCursor.MoveMode.KeepAnchor)
+        self._clamping_caret = True
+        try:
+            self.setTextCursor(cur)
+        finally:
+            self._clamping_caret = False
+
+    def _caret_keys_off_box(self, event) -> bool:
+        """Left / Ctrl+Left at a checklist row's text start → the end of the
+        line above (as if the box weren't there; on the note's first line it
+        stays). Home / Shift+Home on the row's first visual line → the text
+        start. A wrapped row's later lines keep Qt's Home."""
+        mods = event.modifiers() & ~Qt.KeyboardModifier.KeypadModifier
+        cur = self.textCursor()
+        start = self._check_text_start(cur.block())
+        if start is None:
+            return False
+        shift = bool(mods & Qt.KeyboardModifier.ShiftModifier)
+        if event.key() == Qt.Key.Key_Left and mods & ~Qt.KeyboardModifier.ShiftModifier in (
+                Qt.KeyboardModifier.NoModifier, Qt.KeyboardModifier.ControlModifier):
+            # Shift(+Ctrl)+Left extends the selection the same way (K-27).
+            if (cur.hasSelection() and not shift) or cur.position() != start:
+                return False
+            prev = cur.block().previous()
+            if prev.isValid():
+                cur.setPosition(prev.position() + prev.length() - 1,
+                                QTextCursor.MoveMode.KeepAnchor if shift
+                                else QTextCursor.MoveMode.MoveAnchor)
+                self.setTextCursor(cur)
+            return True
+        if event.key() != Qt.Key.Key_Home or mods & ~Qt.KeyboardModifier.ShiftModifier:
+            return False
+        layout = cur.block().layout()
+        if layout is not None and layout.lineCount() > 1 and \
+                layout.lineForTextPosition(cur.positionInBlock()).lineNumber() > 0:
+            return False
+        cur.setPosition(start, QTextCursor.MoveMode.KeepAnchor if shift
+                        else QTextCursor.MoveMode.MoveAnchor)
+        self.setTextCursor(cur)
+        return True
+
+    def _begin_user_step(self):
+        """Open a user action's edit block so Ctrl+Z returns the caret to where
+        it is NOW, whatever the action does. Qt sets the caret after an undo
+        from the commands it undoes, and for some of them that is the wrong
+        line: undoing a block-format-only change (list on/off, indent — Qt's
+        own Backspace-outdent too) puts it at the start of the NEXT line, and
+        re-inserting a deleted row puts it after that row (measured on a bare
+        QTextEdit, 2026-11-23 — the user's "Backspace twice, Ctrl+Z → the
+        caret jumps a line down"). A zero-width character inserted and removed
+        at the caret as the block's FIRST commands is undone LAST, so the
+        caret ends where it was; the text is unchanged. Returns the cursor;
+        the caller ends the block with it."""
+        c = QTextCursor(self.document())
+        c.setPosition(self.textCursor().position())
+        c.beginEditBlock()
+        c.insertText("\u200b")
+        c.deletePreviousChar()
+        return c
+
+    def _undo_anchor(self):
+        """The cursor a user action OPENS its edit block with. Qt's Ctrl+Z puts
+        the caret back where the cursor that opened the outermost edit block
+        stood at beginEditBlock() — a fresh QTextCursor(doc) stands at 0, so
+        Ctrl+Z threw the caret to the start of the note and left it there
+        (review 2026-11 K-22). Nested blocks record nothing; only the outermost
+        one needs this. Follow-up passes (margin sweep, box restyle, code
+        reflow) belong INSIDE that block too, or they are a Ctrl+Z of their own."""
+        return self.textCursor()
 
     def toggle_checkbox(self, block_pos: int):
         """Toggle a box with cascade: checking/unchecking an item forces its whole
@@ -1641,7 +2494,7 @@ class NoteTextEdit(QTextEdit):
             return
         bn = block.blockNumber()
         target = (block.text()[0] == CHECK_EMPTY)   # toggling: empty → checked
-        cur = QTextCursor(doc)
+        cur = self._undo_anchor()
         cur.beginEditBlock()
         # 1) self + all descendants forced to the new state
         for b in [bn] + self._descendants(bn):
@@ -1680,15 +2533,17 @@ class NoteTextEdit(QTextEdit):
         if the first line is already one — strip the boxes back to plain text."""
         doc = self.document()
         cur = self.textCursor()
-        first = doc.findBlock(cur.selectionStart())
-        last  = doc.findBlock(cur.selectionEnd())
-        positions, b = [], first
-        while b.isValid():
-            positions.append(b.position())
-            if b.blockNumber() >= last.blockNumber():
-                break
-            b = b.next()
-        making = not self._is_check_line(first.text())
+        # The lines the toolbar judged (a selection ending at a line's very
+        # start leaves that line out) — ☑ took it, so "☐ kod" landed in code
+        # though the button said it couldn't (review 2026-11 K-47).
+        blocks = self._selected_blocks()
+        positions = [b.position() for b in blocks]
+        making = not self._is_check_line(blocks[0].text())
+        if making and not self.list_allowed():   # removing is always allowed
+            return
+        # A colour picked just before (typing format only) — the new item's box
+        # and space take the ink, which reset typing to it (review 2026-11 K-20).
+        pending = self.currentCharFormat()
 
         cur.beginEditBlock()
         for pos in reversed(positions):   # last→first so earlier positions hold
@@ -1698,21 +2553,92 @@ class NoteTextEdit(QTextEdit):
             c = QTextCursor(doc)
             c.setPosition(block.position())
             if making and not is_check:
-                base = c.charFormat()
+                if block.textList() is not None:
+                    # A bullet row becomes a checklist row, never both (K-46).
+                    # Qt's remove() adds the list's level (1 = top) to the block
+                    # indent — one less is the same level as a checklist item.
+                    block.textList().remove(block)
+                    bf = c.blockFormat()
+                    bf.setIndent(max(0, bf.indent() - 1))
+                    c.setBlockFormat(bf)
+                # The box and its space are never inline code — from a line
+                # starting with it they sat in the chip, and the monospace
+                # space pushed the text 6 px off the box (as Enter, K-26).
+                base = self._without_inline_code(c.charFormat())
+                if text == "" and not cur.hasSelection():
+                    # Empty line: the size/font already picked for typing is
+                    # what the item will be — the box starts at it too (but
+                    # not inline code's Monospace).
+                    picked = self._without_inline_code(pending)
+                    if picked.fontPointSize() > 0:
+                        base.setFontPointSize(picked.fontPointSize())
+                    if picked.fontFamilies():
+                        base.setFontFamilies(picked.fontFamilies())
                 c.insertText(CHECK_EMPTY, self._box_format(base))
-                c.insertText(" ", self._plain_format(base))
+                c.insertText(CHECK_SPACE, self._plain_format(base))
             elif (not making) and is_check:
-                skip = 2 if (len(text) > 1 and text[1] == " ") else 1
-                c.movePosition(QTextCursor.MoveOperation.NextCharacter,
-                               QTextCursor.MoveMode.KeepAnchor, skip)
-                c.removeSelectedText()
-                # Un-strike/un-fade, keeping the text's own colours (setting the
-                # ink here wiped a user's red off the line).
-                self._set_done_look(doc.findBlock(block.position()), block.position(), False)
+                self._strip_check_box(block)
+        if making:
+            # A row made on an indented plain line (left so by Backspace after
+            # a box) kept its indent with no checklist row above it — a sub-item
+            # of nothing (review 2026-11 K-60). The rows made here get the Tab
+            # rule (K-49): at most one level under the checklist row above.
+            # Only these rows: an older note's orphans wait for a parent.
+            for pos in positions:
+                bn = doc.findBlock(pos).blockNumber()
+                above = self._check_indent(bn - 1)
+                limit = above + 1 if above is not None else 0
+                c = QTextCursor(doc.findBlockByNumber(bn))
+                bf = c.blockFormat()
+                if self._is_check_line(c.block().text()) and bf.indent() > limit:
+                    bf.setIndent(limit)
+                    c.setBlockFormat(bf)
         self._reconcile_checklist()   # new/removed items re-parent neighbours
+        self._apply_check_margins()   # inside the block: one Ctrl+Z (K-22)
         cur.endEditBlock()
-        self._apply_check_margins()
+        if making and not cur.hasSelection() and \
+                pending.foreground().style() != Qt.BrushStyle.NoBrush:
+            # Typing format only: checkbox_text_color stays the ink, so the pick
+            # doesn't leak into later items (a03cd5a).
+            typing = self.currentCharFormat()
+            typing.setForeground(pending.foreground())
+            self.setCurrentCharFormat(typing)
         self.setFocus()
+
+    def _strip_check_box(self, block):
+        """Take the "☐ " / "☑ " off a checklist line; the text stays."""
+        text = block.text()
+        skip = self._box_len(text)
+        c = QTextCursor(self.document())
+        c.setPosition(block.position())
+        c.setPosition(block.position() + skip, QTextCursor.MoveMode.KeepAnchor)
+        c.removeSelectedText()
+        # Un-strike/un-fade, keeping the text's own colours (setting the
+        # ink here wiped a user's red off the line).
+        self._set_done_look(self.document().findBlock(block.position()),
+                            block.position(), False)
+
+    def strip_check_rows(self):
+        """A bullet style is about to make the selected lines bullet items: the
+        checklist lines among them lose their box first — a line is one kind
+        of list, never both (review 2026-11 K-46). The same lines the bullet
+        takes (_selected_blocks); the checklist nesting goes (a bullet's level
+        is its list's).
+        Call inside the bullet action's edit block."""
+        doc = self.document()
+        found = [b.position() for b in self._selected_blocks()
+                 if self._is_check_line(b.text())]
+        if not found:
+            return
+        for pos in reversed(found):   # last→first so earlier positions hold
+            block = doc.findBlock(pos)
+            self._strip_check_box(block)
+            c = QTextCursor(doc)
+            c.setPosition(pos)
+            bf = c.blockFormat()
+            bf.setIndent(0)
+            c.setBlockFormat(bf)
+        self._reconcile_checklist()   # parents/children of the rows that went
 
     @staticmethod
     def _is_code_block(block) -> bool:
@@ -1738,37 +2664,93 @@ class NoteTextEdit(QTextEdit):
         mono = self._is_code_block(cur.block()) or self._is_inline_code(
             self.currentCharFormat())
         want = (CODE_FONT_FAMILY if mono else
-                (self.code_revert_family or self.document().defaultFont().family()))
+                self._note_family())
         if (self.currentCharFormat().fontFamilies() or [None])[:1] != [want]:
             f = QTextCharFormat()
             f.setFontFamilies([want])
             self.mergeCurrentCharFormat(f)
+
+    def _selected_blocks(self):
+        """The lines a line action (code block, checklist, list) acts on: the
+        selection's, or the caret's — a selection ending at a line's very start
+        doesn't take that line."""
+        doc = self.document()
+        cur = self.textCursor()
+        first = doc.findBlock(cur.selectionStart())
+        last = doc.findBlock(cur.selectionEnd())
+        if (cur.hasSelection() and cur.selectionEnd() == last.position()
+                and last.blockNumber() > first.blockNumber()):
+            last = last.previous()
+        out, b = [], first
+        while b.isValid():
+            out.append(b)
+            if b.blockNumber() >= last.blockNumber():
+                break
+            b = b.next()
+        # The toolbar asks mid-edit too, when the selection can point past the
+        # changed text for a moment: then it is the caret's line.
+        return out or [cur.block()]
+
+    def selection_line_end(self) -> int:
+        """selectionEnd, pulled back off a line the selection only reaches the
+        START of — the end of the lines _selected_blocks names (review 2026-11
+        K-47). For actions Qt runs on a cursor's selection (createList)."""
+        last = self._selected_blocks()[-1]
+        return min(self.textCursor().selectionEnd(), last.position() + last.length() - 1)
+
+    def _is_list_row(self, block) -> bool:
+        return block.textList() is not None or self._is_check_line(block.text())
+
+    # A code block and a list exclude each other (user decision 2026-11-23,
+    # review 2026-11 K-33): inside the dark box the boxes were tiny and dark,
+    # the markers sat outside it, and Enter left it with invisible code-coloured
+    # text. Turning either OFF stays allowed, so an older note can be cleaned.
+    def code_block_allowed(self) -> bool:
+        """May { } act here? Always to turn a code block off; to make one, only
+        where no selected line is a list row."""
+        blocks = self._selected_blocks()
+        return self._is_code_block(blocks[0]) or not any(self._is_list_row(b) for b in blocks)
+
+    def list_allowed(self) -> bool:
+        """May ☑ / bullet MAKE (or restyle) a list here? Only where no selected
+        code line would become a list row — every selected line, not just the
+        first: a selection from a bullet row into code made "☐ kod" (review
+        2026-11 K-37). A code line that already IS a list row (an older note)
+        may be changed. Removing a list is never asked here — always allowed."""
+        return all(self._is_list_row(b) or not self._is_code_block(b)
+                   for b in self._selected_blocks())
+
+    def bullet_removable(self) -> bool:
+        """Is any selected line a bullet item — something "Remove list" can take
+        off? The whole selection, as the removal itself: the picker used to ask
+        only the caret's line (the selection's END) (review 2026-11 K-41)."""
+        return any(b.textList() is not None for b in self._selected_blocks())
 
     def toggle_code_block(self):
         """Toolbar action: turn the selected line(s) into a code block (monospace
         + background), or — if the first line already is one — revert to plain."""
         doc = self.document()
         cur = self.textCursor()
-        first = doc.findBlock(cur.selectionStart())
-        last  = doc.findBlock(cur.selectionEnd())
         # A selection ending exactly at a block's start (triple-click includes the
-        # trailing newline) shouldn't pull that next line into the code block.
-        if (cur.hasSelection() and cur.selectionEnd() == last.position()
-                and last.blockNumber() > first.blockNumber()):
-            last = last.previous()
-        making = not self._is_code_block(first)
+        # trailing newline) doesn't pull that next line in — _selected_blocks,
+        # the rule every line action shares (K-47).
+        blocks = self._selected_blocks()
+        making = not self._is_code_block(blocks[0])
+        if not self.code_block_allowed():
+            return
+        if not making:
+            # Taking code away touches only the lines that ARE code: a plain
+            # line caught in the selection kept nothing to revert, yet got margin
+            # 0 (a checklist box slid off the left edge — its hanging indent
+            # stayed) and the note's family over its own font (review 2026-11 K-88).
+            blocks = [b for b in blocks if self._is_code_block(b)]
         # Making a code block on an empty doc is the "click { } then type" flow:
         # tell the empty-doc cleanup to keep this block rather than reset it.
         if making and self.document().isEmpty():
             self._pending_empty_code = True
         # Un-coding restores the note's chosen family (not the app default).
-        revert_family = self.code_revert_family or doc.defaultFont().family()
-        positions, b = [], first
-        while b.isValid():
-            positions.append(b.position())
-            if b.blockNumber() >= last.blockNumber():
-                break
-            b = b.next()
+        revert_family = self._note_family()
+        positions = [b.position() for b in blocks]
         cur.beginEditBlock()
         for pos in positions:
             block = doc.findBlock(pos)
@@ -1805,7 +2787,6 @@ class NoteTextEdit(QTextEdit):
                 # Drop the code foreground so the text follows the note ink again
                 # (merge can't clear a property — rebuild each char without it).
                 self._strip_code_fg(block)
-        cur.endEditBlock()
         # Point the caret's typing format at the right font so text typed into a
         # freshly-toggled (often empty) line comes out monospace — or plain again
         # after reverting.
@@ -1829,6 +2810,7 @@ class NoteTextEdit(QTextEdit):
                 typing.clearForeground()
                 self.setCurrentCharFormat(typing)
         self._reflow_code_spacing()   # region edges changed → fix box spacing
+        cur.endEditBlock()            # reflow inside: one Ctrl+Z (K-22)
         self.viewport().update()      # repaint the box in full
         self.setFocus()
 
@@ -1857,12 +2839,25 @@ class NoteTextEdit(QTextEdit):
         background is an exclusive inline marker."""
         return fmt.background().style() != Qt.BrushStyle.NoBrush
 
+    def _note_family(self) -> str:
+        """The note's own font family — what code turns back into."""
+        return self.code_revert_family or self.document().defaultFont().family()
+
+    def _without_inline_code(self, fmt):
+        """A copy of fmt as plain text: the chip's background and monospace go,
+        the note's font comes back (as Enter on a plain line does)."""
+        fmt = QTextCharFormat(fmt)
+        if self._is_inline_code(fmt):
+            fmt.clearBackground()
+            fmt.setFontFamilies([self._note_family()])
+        return fmt
+
     def toggle_inline_code(self):
         """Toggle inline code (monospace + char background) on the selection, or —
         with no selection — flip the typing format so what's typed next is (or
         stops being) inline. Mirrors how Bold behaves."""
         cur = self.textCursor()
-        revert = self.code_revert_family or self.document().defaultFont().family()
+        revert = self._note_family()
 
         def make_fmt(making):
             f = QTextCharFormat()
@@ -1887,7 +2882,7 @@ class NoteTextEdit(QTextEdit):
             probe.setPosition(probe_at)
             probe.setPosition(min(probe_at + 1, end), QTextCursor.MoveMode.KeepAnchor)
             fmt = make_fmt(not self._is_inline_code(probe.charFormat()))
-            edit = QTextCursor(doc)
+            edit = self._undo_anchor()
             edit.beginEditBlock()
             b = doc.findBlock(start)
             while b.isValid() and b.position() < end:
@@ -1905,6 +2900,28 @@ class NoteTextEdit(QTextEdit):
         self.viewport().update()      # repaint the inline chip in full
         self.setFocus()
 
+    def _line_break_in_check_item(self) -> bool:
+        """Shift+Enter on a ☐ row: put a line break (U+2028) at the caret, inside
+        the item — the next line starts under the box, as a long item wraps.
+        Only for a caret or selection within the item's text; anything reaching
+        the box or another row keeps the old path. Returns True if handled."""
+        cur = self.textCursor()
+        block = cur.block()
+        text = block.text()
+        if not self._is_check_line(text):
+            return False
+        doc = self.document()
+        if (cur.selectionStart() < block.position() + self._box_len(text)
+                or doc.findBlock(cur.selectionStart()) != block
+                or doc.findBlock(cur.selectionEnd()) != block):
+            return False
+        c = self._undo_anchor()
+        c.beginEditBlock()
+        c.insertText(" ", self.currentCharFormat())   # replaces a selection
+        c.endEditBlock()
+        self.setTextCursor(c)
+        return True
+
     def _handle_checklist_enter(self) -> bool:
         """Enter on a checklist line: empty item → drop the box (exit); otherwise
         start a fresh checklist item below. Returns True if handled."""
@@ -1915,7 +2932,7 @@ class NoteTextEdit(QTextEdit):
         text = block.text()
         if not self._is_check_line(text):
             return False
-        skip = 2 if (len(text) > 1 and text[1] == " ") else 1
+        skip = self._box_len(text)
         doc = self.document()
         if text[skip:].strip() == "":
             self._drop_check_marker(block)
@@ -1926,7 +2943,7 @@ class NoteTextEdit(QTextEdit):
         # the fresh line above is reset to plain.
         if cur.position() <= block.position() + skip:
             orig = QTextBlockFormat(cur.blockFormat())
-            c = QTextCursor(doc)
+            c = self._undo_anchor()
             c.beginEditBlock()
             c.setPosition(block.position())
             c.insertBlock(orig)                          # row moves down intact
@@ -1935,25 +2952,40 @@ class NoteTextEdit(QTextEdit):
             above.setPosition(prev.position())
             above.setBlockFormat(QTextBlockFormat())     # new line above → plain
             self._reconcile_checklist()   # a plain line can split a parent chain
+            self._apply_check_margins()
             c.endEditBlock()
             self.setTextCursor(c)
-            self._apply_check_margins()
             return True
 
-        # Caret within the text: split into two checklist items.
-        base = cur.charFormat()
-        c = QTextCursor(doc)
+        # Caret within the text: split into two checklist items. The new item
+        # starts PLAIN after inline code — as Enter does on a plain line — or
+        # its box became a code chip and the typing went on as code (review
+        # 2026-11 K-26).
+        base = self._without_inline_code(cur.charFormat())
+        c = self._undo_anchor()
         c.beginEditBlock()
         c.setPosition(cur.position())
         blk = QTextBlockFormat()
         blk.setIndent(cur.blockFormat().indent())   # keep the current indent level
-        c.insertBlock(blk)
+        c.insertBlock(blk, base)          # block format: no inline code either (K-32)
         c.insertText(CHECK_EMPTY, self._box_format(base))
-        c.insertText(" ", self._plain_format(base))
+        c.insertText(CHECK_SPACE, self._plain_format(base))
         self._reconcile_checklist()   # new empty child → its parent reverts to unchecked
+        self._apply_check_margins()   # new checklist item → give it the base inset
         c.endEditBlock()
         self.setTextCursor(c)
-        self._apply_check_margins()   # new checklist item → give it the base inset
+        # The text colour carries on into the new item, as Enter does in plain
+        # text and bullets; only the box takes the ink (user decision 2026-11-23).
+        # Typing format only, so later boxes never pick it up (a03cd5a). A faded
+        # (done-look) colour is never carried, nor a LINK's: it is the link's
+        # look, and the next item was typed link blue without being a link
+        # (review 2026-11 K-23).
+        fg = base.foreground()
+        if fg.style() != Qt.BrushStyle.NoBrush and fg.color().alpha() == 255 \
+                and not base.isAnchor():
+            typing = self.currentCharFormat()
+            typing.setForeground(fg)
+            self.setCurrentCharFormat(typing)
         return True
 
     def checklist_progress(self):
@@ -2024,12 +3056,18 @@ class NoteTextEdit(QTextEdit):
         # undo step even when nothing changes, so the unconditional rewrite left
         # 4 empty Ctrl+Z steps on every re-ink — even Yellow→Blue (measured).
         doc = self.document()
-        fg = self.code_fg_color.rgba()
         edit = QTextCursor(doc)
         edit.beginEditBlock()
         b = doc.begin()
         while b.isValid():
             if self._is_code_block(b):
+                # A checked row inside a code block keeps its done fade (formatting
+                # reaches checked rows since 2026-11-22) — else every load/re-ink
+                # would put the full code colour back on it.
+                want = QColor(self.code_fg_color)
+                if self._is_locked_block(b):
+                    want.setAlpha(_DONE_ALPHA)
+                fg = want.rgba()
                 bf = QTextBlockFormat(b.blockFormat())
                 bf.setBackground(_CODE_MARK_BG)   # transparent marker; box drawn in paintEvent
                 bf.setLeftMargin(CODE_BLOCK_MARGIN)
@@ -2060,7 +3098,7 @@ class NoteTextEdit(QTextEdit):
                     line.setPosition(z, QTextCursor.MoveMode.KeepAnchor)
                     cf = QTextCharFormat()
                     cf.setFontFamilies([CODE_FONT_FAMILY])
-                    cf.setForeground(self.code_fg_color)
+                    cf.setForeground(want)
                     line.mergeCharFormat(cf)
             b = b.next()
         edit.endEditBlock()
@@ -2071,13 +3109,19 @@ class NoteTextEdit(QTextEdit):
         clear gap to the neighbouring line (CODE_BLOCK_GAP), so those lines don't
         touch the box — while a run of consecutive code lines stays tight inside
         one box (no interior gaps)."""
+        top, bottom = self._code_edge_margins(block)
+        bf.setTopMargin(top)
+        bf.setBottomMargin(bottom)
+
+    def _code_edge_margins(self, block):
+        """(top, bottom) margin of a code line: the edge room where the line
+        above/below isn't code, 0 inside a run."""
         edge = CODE_BLOCK_PAD_Y + CODE_BLOCK_GAP
         prev_code = block.previous().isValid() and self._is_code_block(block.previous())
         next_code = block.next().isValid() and self._is_code_block(block.next())
-        bf.setTopMargin(0 if prev_code else edge)
-        bf.setBottomMargin(0 if next_code else edge)
+        return (0 if prev_code else edge), (0 if next_code else edge)
 
-    def _reflow_code_spacing(self):
+    def _reflow_code_spacing(self, join: bool = False):
         """Re-assert every code block's region-edge top/bottom margins after a
         structural edit that can change where regions begin/end (toggle, Enter to
         continue/exit a block). Leaves colours/fonts alone — margins only."""
@@ -2088,14 +3132,15 @@ class NoteTextEdit(QTextEdit):
         if doc.isEmpty():
             return
         edit = QTextCursor(doc)
-        edit.beginEditBlock()
+        if join:
+            edit.joinPreviousEditBlock()   # part of the edit that needs it
+        else:
+            edit.beginEditBlock()
         b = doc.begin()
         while b.isValid():
             if self._is_code_block(b):
                 bf = b.blockFormat()
-                edge = CODE_BLOCK_PAD_Y + CODE_BLOCK_GAP
-                want_top = 0 if (b.previous().isValid() and self._is_code_block(b.previous())) else edge
-                want_bot = 0 if (b.next().isValid() and self._is_code_block(b.next())) else edge
+                want_top, want_bot = self._code_edge_margins(b)
                 if bf.topMargin() != want_top or bf.bottomMargin() != want_bot:
                     bf.setTopMargin(want_top); bf.setBottomMargin(want_bot)
                     c = QTextCursor(doc); c.setPosition(b.position()); c.setBlockFormat(bf)
@@ -2132,25 +3177,199 @@ class NoteTextEdit(QTextEdit):
             b = b.next()
         edit.endEditBlock()
 
+    def _point_size_of(self, fmt) -> int:
+        """A run's size in points: its point size, else its PIXEL size (web text)
+        at the CSS 96 dpi, else the document default it renders at."""
+        pt = fmt.fontPointSize()
+        if pt <= 0 and fmt.font().pixelSize() > 0:
+            pt = fmt.font().pixelSize() * 72.0 / 96.0
+        if pt <= 0:
+            pt = self.document().defaultFont().pointSizeF()
+        return int(round(pt))
+
+    def set_marker_size(self, block, size: int):
+        """Point the list MARKER of `block` at `size`. Qt draws the bullet/number
+        from the BLOCK char format, not from the text, so the text's size alone
+        never reaches it. Writes only on a real change (no empty undo steps)."""
+        if self._point_size_of(block.charFormat()) == size:
+            return
+        bc = QTextCursor(block)
+        mf = bc.blockCharFormat()
+        mf.setFontPointSize(size)
+        mf.clearProperty(QTextFormat.Property.FontPixelSize)
+        bc.setBlockCharFormat(mf)
+
+    def size_markers_to_text(self, start, end, empty_size=None, from_start=False):
+        """Every list item in [start, end] gets a marker the size of its FIRST
+        character; an empty item gets `empty_size` (what is about to be typed;
+        None = leave it). from_start: only items that BEGIN inside the range — a
+        paste into the middle of an item didn't change its first letter.
+        Without this a list started on a later line kept a default-sized first
+        bullet next to 30pt text (review 2026-11 K-14), and so did text pasted
+        into an empty item (K-17)."""
+        doc = self.document()
+        blk = doc.findBlock(start)
+        last = doc.findBlock(end)
+        while blk.isValid():
+            if blk.textList() is not None and not (from_start and blk.position() < start):
+                if blk.length() > 1:
+                    first = QTextCursor(blk)
+                    first.movePosition(QTextCursor.MoveOperation.NextCharacter)
+                    self.set_marker_size(blk, self._point_size_of(first.charFormat()))
+                elif empty_size is not None:
+                    self.set_marker_size(blk, empty_size)
+            if blk == last:
+                break
+            blk = blk.next()
+
+    def _list_marker_margin(self, block) -> float:
+        """Left margin a list line needs so Qt's marker isn't clipped. Qt draws the
+        marker LEFT of the text start (QTextDocumentLayout::drawListItem): a space
+        plus a disc ⅓ of the line spacing, or the "1." text — from the BLOCK char
+        format's font. The room there is the document margin + the list indent,
+        fixed at 26px, so from ~28pt the viewport cut the marker off and at 96pt
+        it vanished (review 2026-11 K-12). 0 for anything that fits with
+        LIST_MARKER_GAP to the edge — up to ~24pt lists look exactly as before; a
+        bigger one gets just enough, like a hanging indent in Word."""
+        lst = block.textList()
+        if lst is None:
+            return 0.0
+        doc = self.document()
+        fm = QFontMetrics(block.charFormat().font())
+        style = lst.format().style()
+        if style in (QTextListFormat.Style.ListDisc, QTextListFormat.Style.ListCircle,
+                     QTextListFormat.Style.ListSquare):
+            width = fm.lineSpacing() // 3
+        else:
+            width = fm.horizontalAdvance(lst.itemText(block))
+        over = fm.horizontalAdvance(" ") + width + LIST_MARKER_GAP - (
+            doc.documentMargin() + lst.format().indent() * doc.indentWidth())
+        return float(math.ceil(over)) if over > 0 else 0.0
+
     def _apply_check_margins(self):
         """Give every checklist line a small base left margin so lists don't sit
-        flush at the edge, and strip it from lines that are no longer checklist
-        items. One idempotent sweep keeps the inset right across create / exit /
-        indent / reload — merge (not set) so each line's indent level survives."""
+        flush at the edge, a list line the room its marker needs
+        (_list_marker_margin), and strip it from every other line. One idempotent
+        sweep keeps the inset right across create / exit / indent / resize /
+        reload — merge (not set) so each line's indent level survives, and write
+        only what differs (no empty undo steps). Code lines keep their own inset
+        (CODE_BLOCK_MARGIN): this sweep used to zero it (review 2026-11 K-13).
+
+        A run of consecutive list lines shares ONE margin — the room its biggest
+        marker needs. Per-line room pushed a 48pt item's text right of its 13pt
+        neighbours' and could even out-indent a nested sub-list (K-15); markers
+        keep their own size, right next to their own text.
+
+        A list line's marker FORMAT is cleaned here too (_clean_marker_format).
+
+        A checklist row HANGS: its margin also takes the box's drawn width and
+        its first line is pulled back by as much (text indent), so the box stays
+        where it was and every further line — a wrap or a Shift+Enter line —
+        starts under the TEXT, as in a bullet item (user decision 2026-11-29).
+        A plain space after its box becomes CHECK_SPACE here (old notes, pasted
+        rows): a plain one let a long word leave the box alone on its line."""
         doc = self.document()
-        edit = QTextCursor(doc)
-        edit.beginEditBlock()
+        self._check_spaces_unbreakable()
+        plan = []          # [block, wanted margin, wanted text indent], code lines left out
+        run = []           # indices into plan of the current run of list lines
+        def close_run():
+            room = max(plan[i][1] for i in run)
+            for i in run:
+                plan[i][1] = room
+            run.clear()
         b = doc.begin()
         while b.isValid():
-            want = float(CHECK_LEFT_MARGIN) if self._is_check_line(b.text()) else 0.0
+            if self._is_code_block(b):
+                if run: close_run()
+                b = b.next()
+                continue
+            if self._is_check_line(b.text()):
+                if run: close_run()
+                hang = self._box_hang(b)
+                plan.append([b, CHECK_LEFT_MARGIN + hang, -hang])
+            else:
+                # Only OUR hanging indent goes (negative); a pasted paragraph's
+                # own first-line indent stays.
+                ti = b.blockFormat().textIndent()
+                plan.append([b, self._list_marker_margin(b), 0.0 if ti < 0 else ti])
+                if b.textList() is not None:
+                    run.append(len(plan) - 1)
+                elif run:
+                    close_run()
+            b = b.next()
+        if run: close_run()
+
+        edit = QTextCursor(doc)
+        edit.beginEditBlock()
+        for b, want, indent in plan:
             c = QTextCursor(doc)
             c.setPosition(b.position())
-            if c.blockFormat().leftMargin() != want:
+            bf = c.blockFormat()
+            if abs(bf.leftMargin() - want) > 1e-6 or abs(bf.textIndent() - indent) > 1e-6:
                 mbf = QTextBlockFormat()
                 mbf.setLeftMargin(want)
+                mbf.setTextIndent(indent)
                 c.mergeBlockFormat(mbf)
-            b = b.next()
+            if b.textList() is not None:
+                self._clean_marker_format(b)
         edit.endEditBlock()
+
+    def _box_hang(self, block) -> float:
+        """Width the box and its space take on a checklist row AS DRAWN — the
+        highlighter lays the box out bigger (box_display_format), so the stored
+        format alone would leave further lines short of the text."""
+        text = block.text()
+        doc_font = self.document().defaultFont()
+        shown = QTextCharFormat(block.begin().fragment().charFormat())
+        shown.merge(self._ink_hl.box_display_format(block))
+        w = QFontMetricsF(shown.font().resolve(doc_font)).horizontalAdvance(text[0])
+        if self._box_len(text) == 2:
+            c = QTextCursor(block)
+            c.setPosition(block.position() + 2)        # format of the char before: the space
+            w += QFontMetricsF(c.charFormat().font().resolve(doc_font)).horizontalAdvance(text[1])
+        return w
+
+    def _check_spaces_unbreakable(self):
+        """A plain space after a checklist box → CHECK_SPACE, in its own format.
+        Cursors keep their place (same length; one at the text start moves past
+        the new space, as it stood past the old one)."""
+        doc = self.document()
+        b = doc.begin()
+        while b.isValid():
+            t = b.text()
+            if self._is_check_line(t) and t[1:2] == " ":
+                c = QTextCursor(doc)
+                c.setPosition(b.position() + 1)
+                c.setPosition(b.position() + 2, QTextCursor.MoveMode.KeepAnchor)
+                c.insertText(CHECK_SPACE, c.charFormat())
+            b = b.next()
+
+    # The note inks (light / dark note) and the legacy done grey: never a colour
+    # the user picked (they are not in the text palette).
+    _LEAKED_MARKER_COLOURS = frozenset(c.lower() for c in
+                                       (DARK_INK.text, LIGHT_INK.text, _CHECK_DONE_COLOR))
+
+    def _clean_marker_format(self, block):
+        """Drop a LEAKED colour / done look from a list line's block char format.
+        Qt draws a number ("1.", "a.") in that format's colour — a disc always in
+        the palette's — and the highlighter's dark look can't reach it. Leaving a
+        checklist (Enter, Enter) carried the row's explicit ink, or a ticked row's
+        fade + strike, into the next line, so a list started there drew "1." in
+        #333333 on a dark note (invisible) or struck through (review 2026-11
+        K-64/K-65); old dark builds saved #f0f0f0 there. A colour the user picked
+        stays. Writes only on a real leak (no empty undo steps)."""
+        f = block.charFormat()
+        if f.foreground().style() == Qt.BrushStyle.NoBrush:
+            return
+        col = f.foreground().color()
+        done = col.alpha() < 255 or col.name().lower() == _CHECK_DONE_COLOR
+        if not done and col.name().lower() not in self._LEAKED_MARKER_COLOURS:
+            return
+        nf = QTextCharFormat(f)
+        nf.clearForeground()
+        if done:
+            nf.clearProperty(QTextFormat.Property.FontStrikeOut)
+        QTextCursor(block).setBlockCharFormat(nf)
 
     def _handle_checklist_keys(self, event) -> bool:
         """Keys that act on a checklist line: Alt+↑/↓ reorders, Tab/Shift+Tab
@@ -2159,18 +3378,26 @@ class NoteTextEdit(QTextEdit):
         Returns True when handled."""
         cur = self.textCursor()
         block = cur.block()
+        key, mods = event.key(), event.modifiers()
+        if (key in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab) and cur.hasSelection()
+                and any(self._is_check_line(b.text()) for b in self._selected_blocks())):
+            # Tab indents the selection's checklist rows whichever end the caret
+            # is at. With the caret on a plain line below a ☑ row Qt replaced the
+            # selection with a tab — the locked row cut and joined (review
+            # 2026-11 K-89; a tab isn't "printable", so the lock guard let it by).
+            self._indent_check_rows(+1 if key == Qt.Key.Key_Tab else -1)
+            return True
         if not self._is_check_line(block.text()):
             return False
-        key, mods = event.key(), event.modifiers()
         if (mods & Qt.KeyboardModifier.AltModifier) and key in (Qt.Key.Key_Up, Qt.Key.Key_Down):
             step = -1 if key == Qt.Key.Key_Up else 1
             self.move_block(block.blockNumber(), block.blockNumber() + step, keep_cursor=True)
             return True
         if key == Qt.Key.Key_Tab:
-            self._change_indent(block, +1)
+            self._indent_check_rows(+1)
             return True
         if key == Qt.Key.Key_Backtab:
-            self._change_indent(block, -1)
+            self._indent_check_rows(-1)
             return True
         # Unchecked item: treat the box like a list marker. On an EMPTY item either
         # key drops the box and the line goes plain (mirrors Enter). While the line
@@ -2180,22 +3407,196 @@ class NoteTextEdit(QTextEdit):
         if (key in (Qt.Key.Key_Backspace, Qt.Key.Key_Delete)
                 and not cur.hasSelection()):
             text = block.text()
-            skip = 2 if (len(text) > 1 and text[1] == " ") else 1
+            skip = self._box_len(text)
+            limit = block.position() + skip
+            if key == Qt.Key.Key_Backspace and block.position() < cur.position() <= limit:
+                # At the text start: the box goes, the text stays in its place —
+                # like Backspace at the start of a bullet item; the next one
+                # moves it to the edge (user request 2026-11-23).
+                self._drop_check_marker(block, keep_text=True)
+                return True
             if text[skip:].strip() == "":
                 self._drop_check_marker(block)
                 return True
-            limit = block.position() + skip
             if (cur.position() <= limit if key == Qt.Key.Key_Backspace
                     else cur.position() < limit):
                 return True          # protect the marker; the text stays put
         return False
 
+    def _handle_bullet_tab(self, event) -> bool:
+        """Tab / Shift+Tab on a bullet item: one level in / out, keeping its
+        style — the way to a sub-list with the SAME markers (review 2026-11
+        K-50, user decision 2026-11-27 "A + Tab"; picking another style in a
+        list still makes a sub-list). Qt typed a tab character.
+
+        Every selected item moves, each with its sub-items (K-53, K-54 — user
+        2026-11-29). Tab moves the selection as a whole or not at all: it needs
+        an item above at least as deep as the first one, no level past 6.
+        Shift+Tab takes out what can go out — an item on top stays (as Word). A move that can't happen is
+        swallowed and writes nothing (no empty Ctrl+Z, K-7). Returns True when
+        handled."""
+        key = event.key()
+        if key not in (Qt.Key.Key_Tab, Qt.Key.Key_Backtab):
+            return False
+        block = self.textCursor().block()
+        if block.textList() is None:
+            return False
+        delta = 1 if key == Qt.Key.Key_Tab else -1
+        roots = [b for b in self._selected_blocks() if b.textList() is not None] or [block]
+        # Each run of list lines around the selected items is relinked on its
+        # own (a plain line between two lists separates them).
+        runs = []                             # [(region, level, moved)]
+        for r in roots:
+            if runs and r.blockNumber() in runs[-1][1]:
+                runs[-1][3].append(r)
+                continue
+            first = last = r
+            while first.previous().isValid() and first.previous().textList() is not None:
+                first = first.previous()
+            while last.next().isValid() and last.next().textList() is not None:
+                last = last.next()
+            region, b = [], first
+            while b.isValid():
+                region.append(b)
+                if b == last:
+                    break
+                b = b.next()
+            level = {x.blockNumber(): x.textList().format().indent() for x in region}
+            runs.append((region, level, set(), [r]))
+        for region, level, moved, run_roots in runs:
+            if delta < 0:                     # Shift+Tab: what is on top stays
+                run_roots[:] = [r for r in run_roots if level[r.blockNumber()] > 1]
+            for r in run_roots:               # each root with its sub-items
+                bn = r.blockNumber()
+                moved.add(bn)
+                nxt = bn + 1
+                while nxt in level and level[nxt] > level[bn]:
+                    moved.add(nxt)
+                    nxt += 1
+            if delta > 0:
+                top = run_roots[0]
+                above = top.previous()
+                if (not above.isValid() or above.textList() is None
+                        or level[above.blockNumber()] < level[top.blockNumber()]
+                        or max(level[m] for m in moved) + 1 > 6):
+                    return True
+        if not any(moved for _, _, moved, _ in runs):
+            return True                       # nothing can go out
+        step = self._begin_user_step()   # Ctrl+Z keeps the caret on this item
+        for region, level, moved, _ in runs:
+            self._relink_lists(region, {bn: lvl + (delta if bn in moved else 0)
+                                        for bn, lvl in level.items()})
+        self._apply_check_margins()       # marker room of the levels left / joined
+        step.endEditBlock()
+        return True
+
+    def _relink_lists(self, region, target):
+        """Give every line of a run of list lines the list of its TARGET level
+        (block number → level), as an outline: an item belongs to the list of
+        its level under the nearest shallower item above it. A list keeps its
+        lines where it already fits, so untouched parts stay as they are; a line
+        whose list was left behind (an item went out of the middle of a
+        sub-list) starts a new list in that list's style and counts from 1
+        again (K-55). QTextList.add moves a line without touching its block
+        indent (measured)."""
+        stack = []        # [(level, QTextList)] — the open lists, shallow → deep
+        closed = set()    # objectIndex of lists closed above in this walk
+        for b in region:
+            n = target[b.blockNumber()]
+            while stack and stack[-1][0] > n:
+                closed.add(stack.pop()[1].objectIndex())
+            own = b.textList()
+            top = stack[-1][1] if stack and stack[-1][0] == n else None
+            if (own.format().indent() == n
+                    and own.objectIndex() not in closed):
+                if top is None or top.objectIndex() != own.objectIndex():
+                    if top is not None:          # two lists side by side: keep both
+                        closed.add(stack.pop()[1].objectIndex())
+                    stack.append((n, own))
+                continue                         # already where it belongs
+            if top is not None:
+                top.add(b)
+            else:
+                fmt = QTextListFormat(own.format())
+                fmt.setIndent(n)
+                stack.append((n, QTextCursor(b).createList(fmt)))
+
+    def _indent_check_rows(self, delta: int):
+        """Tab / Shift+Tab in a checklist: every selected row moves, each with
+        its sub-items (review 2026-11 K-53, K-54 — Tab moved only the caret's
+        row and left its sub-items behind, Shift+Tab left them two levels
+        under). Tab moves them as a whole or not at all: it needs a checklist
+        row above at least as deep as the first one (K-49), no level past 6.
+        Shift+Tab takes out what can go out — a row on top stays. Nothing
+        written when nothing moves (K-7)."""
+        doc = self.document()
+        roots = [b for b in self._selected_blocks() if self._is_check_line(b.text())]
+        if not roots:
+            roots = [self.textCursor().block()]
+        moved = set()
+        for r in roots:
+            moved.add(r.blockNumber())
+            moved.update(self._descendants(r.blockNumber()))
+        ind = {bn: self._check_indent(bn) for bn in moved}
+        if delta > 0:
+            top = roots[0].blockNumber()
+            above = self._check_indent(top - 1)
+            if above is None or above < ind[top] or max(ind.values()) + 1 > 6:
+                return
+        else:                                 # Shift+Tab: what is on top stays
+            moved = set()
+            for r in roots:
+                if ind[r.blockNumber()] > 0:
+                    moved.add(r.blockNumber())
+                    moved.update(self._descendants(r.blockNumber()))
+            if not moved:
+                return
+        c = self._undo_anchor()
+        c.beginEditBlock()
+        for bn in sorted(moved):
+            bc = QTextCursor(doc.findBlockByNumber(bn))
+            bf = bc.blockFormat()
+            bf.setIndent(ind[bn] + delta)
+            bc.setBlockFormat(bf)
+        self._reconcile_checklist()
+        c.endEditBlock()
+
+    def _delete_joins_check_row(self, event) -> bool:
+        """Delete / Ctrl+Delete at the end of a line whose NEXT line is a
+        checklist row: that row's text joins this line and its box goes — like
+        Delete above a bullet item ("b1" + "b2" → "b1b2"). Qt joined the whole
+        row, box included: "naslov☐ kruh" (review 2026-11 K-25). An EMPTY line
+        keeps Qt's join (the row moves up whole); a checked row below never
+        gets here (_handle_locked_check_keys refuses the join)."""
+        if event.matches(QKeySequence.StandardKey.Cut) or not (
+                event.key() == Qt.Key.Key_Delete
+                or event.matches(QKeySequence.StandardKey.DeleteEndOfWord)):
+            return False
+        cur = self.textCursor()
+        block = cur.block()
+        nxt = block.next()
+        if (cur.hasSelection() or not cur.atBlockEnd() or block.text() == ""
+                or not nxt.isValid() or self._check_text_start(nxt) is None):
+            return False
+        step = self._begin_user_step()   # Ctrl+Z keeps the caret here
+        c = QTextCursor(self.document())
+        c.setPosition(nxt.position())
+        c.setPosition(self._check_text_start(nxt), QTextCursor.MoveMode.KeepAnchor)
+        c.removeSelectedText()           # the box and its space
+        c.deletePreviousChar()           # the line break: the text joins
+        self._promote_orphans()          # its sub-items may have lost their parent
+        self._reconcile_checklist()
+        self._apply_check_margins()
+        step.endEditBlock()
+        return True
+
     # ── checked rows are locked ─────────────────────────────────────────────────
     # A ticked item is "done": its text is frozen until it's unticked (click the
-    # box). Typing, paste, cut, IME, drop and drag-out are refused; any delete
+    # box). Typing, paste, IME, drop and drag-out are refused; any delete
     # that reaches the row removes it WHOLE, never leaving a bare "☑ " box or a
-    # cut-off "☑ mli". Structure stays free — Enter at its end/start, Tab,
-    # Alt+↑/↓, drag-reorder by the box.
+    # cut-off "☑ mli" — and a cut does the same, copying that whole row.
+    # Structure stays free — Enter at its end/start, Tab, Alt+↑/↓,
+    # drag-reorder by the box.
     def _is_locked_block(self, block) -> bool:
         return block.isValid() and block.text()[:1] == CHECK_DONE
 
@@ -2217,51 +3618,63 @@ class NoteTextEdit(QTextEdit):
         return bool(self._locked_blocks_touching(cur.selectionStart(), cur.selectionEnd()))
 
     @contextmanager
-    def checked_rows_frozen(self):
-        """Run a formatting action without it touching checked rows: snapshot
-        each checked row's block format, block char format and every fragment's
-        char format, let the action run, then put them back — so select-all +
-        Bold/colour/font/size/code/bullet formats everything else. Formatting
-        never changes the text, so the saved positions stay valid (checked, and
-        skipped if not). One edit block → one undo step."""
+    def done_look_kept(self):
+        """Run a formatting action, then put the done look (strike + faded
+        colour, _set_done_look) back on every checked row: formatting reaches a
+        checked row like any other text — select-all + Bold/colour/size/code/
+        bullet includes the done items — but it stays visibly done, and a colour
+        picked for it shows (faded) once it's unchecked. Rows are found AFTER the
+        action, so it may change the text freely. One edit block → one undo
+        step. (Until 2026-11-22 checked rows were frozen instead: snapshot →
+        action → restore — select-all + Bold left the done items thin.)
+
+        No checked row → no edit block at all: endEditBlock emits
+        contentsChanged even when nothing changed (a spurious textChanged → save).
+        On an empty note that once fired _on_text_changed's "user deleted
+        everything" reset and wiped the typing format just set — fixed at the
+        source there (review 2026-11 K-4)."""
         doc = self.document()
-        saved = []
         b = doc.begin()
-        while b.isValid():
-            if self._is_locked_block(b):
-                frags, it = [], b.begin()
-                while not it.atEnd():
-                    f = it.fragment()
-                    frags.append((f.position(), f.length(), QTextCharFormat(f.charFormat())))
-                    it += 1
-                saved.append((b.position(), QTextBlockFormat(b.blockFormat()),
-                              QTextCharFormat(b.charFormat()), frags))
+        while b.isValid() and not self._is_locked_block(b):
             b = b.next()
-        if not saved:
+        if not b.isValid():
             yield
             return
-        size = doc.characterCount()
-        edit = QTextCursor(doc)
+        edit = self._undo_anchor()
         edit.beginEditBlock()
         try:
             yield
         finally:
-            if doc.characterCount() == size:
-                for pos, bf, bcf, frags in saved:
-                    c = QTextCursor(doc)
-                    c.setPosition(pos)
-                    lst = c.block().textList()
-                    if lst is not None:          # a bullet action listed the row
-                        lst.remove(c.block())
-                    c.setBlockFormat(bf)
-                    c.setBlockCharFormat(bcf)
-                    for p, n, cf in frags:
-                        c.setPosition(p)
-                        c.setPosition(p + n, QTextCursor.MoveMode.KeepAnchor)
-                        c.setCharFormat(cf)
-                self._reflow_code_spacing()      # a code block split by a checked row
+            b = doc.begin()
+            while b.isValid():
+                if self._is_locked_block(b):
+                    skip = self._box_len(b.text())
+                    # Only rows the action actually changed: Qt records a write
+                    # as an undo step even when nothing changes, so re-applying
+                    # it everywhere left an empty Ctrl+Z (and a "modified" note)
+                    # after e.g. Ctrl+B with no selection.
+                    if self._lacks_done_look(b, b.position() + skip):
+                        self._set_done_look(b, b.position() + skip, True)
+                b = b.next()
             edit.endEditBlock()
             self.viewport().update()
+
+    def _lacks_done_look(self, block, body_start: int) -> bool:
+        """True if some body run of a checked row isn't struck through or isn't
+        an own colour at the done alpha — i.e. _set_done_look would change it."""
+        body_end = block.position() + block.length() - 1
+        it = block.begin()
+        while not it.atEnd():
+            f = it.fragment()
+            it += 1
+            if f.position() + f.length() <= body_start or f.position() >= body_end:
+                continue
+            cf = f.charFormat()
+            brush = cf.foreground()
+            if (not cf.fontStrikeOut() or brush.style() == Qt.BrushStyle.NoBrush
+                    or brush.color().alpha() != _DONE_ALPHA):
+                return True
+        return False
 
     def _handle_locked_check_keys(self, event) -> bool:
         """Key handling for checked rows. Returns True when the key was handled
@@ -2274,13 +3687,13 @@ class NoteTextEdit(QTextEdit):
                 or event.matches(SK.DeleteStartOfWord) or event.matches(SK.DeleteEndOfWord)
                 or event.matches(SK.DeleteEndOfLine)):
             if event.matches(SK.Cut):            # Shift+Delete is Cut, not a delete
-                return self.touches_locked_check()
+                return self._cut_touching_locked()
             backward = key == Qt.Key.Key_Backspace or event.matches(SK.DeleteStartOfWord)
             return self._delete_touching_locked(cur, backward)
         if not self.touches_locked_check():
             return False
         if event.matches(SK.Cut):
-            return True
+            return self._cut_touching_locked()
         if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
             # Only a caret at the row's end (fresh item below) or at its start, up
             # to the box (row pushed down) — _handle_checklist_enter does those.
@@ -2290,7 +3703,7 @@ class NoteTextEdit(QTextEdit):
                 return True
             blk = cur.block()
             text = blk.text()
-            skip = 2 if text[1:2] == " " else 1
+            skip = self._box_len(text)
             p = cur.position()
             return not (p == blk.position() + len(text) or p <= blk.position() + skip)
         ctrl_only = (mods & Qt.KeyboardModifier.ControlModifier
@@ -2299,12 +3712,46 @@ class NoteTextEdit(QTextEdit):
             return True                          # typing into a checked row
         return False
 
-    def _delete_touching_locked(self, cur, backward: bool) -> bool:
+    def _cut_touching_locked(self) -> bool:
+        """Cut (Ctrl+X, Shift+Delete, the context menu's Cut) on a selection that
+        touches a checked row = Delete + clipboard: exactly what Delete removes
+        (the row whole, an edge-touching selection trimmed) goes, and exactly
+        that is copied — what disappears is what pastes back (user 2026-11-25;
+        until then cut did nothing there, though Delete took the row). False =
+        no checked row involved, Qt's own cut runs. A caret alone cuts nothing,
+        as in Qt."""
+        cur = self.textCursor()
+        if not self.touches_locked_check(cur):
+            return False
+        if cur.hasSelection():
+            self._delete_touching_locked(cur, backward=False, copy=True)
+        return True
+
+    def _copy_range(self, start: int, end: int):
+        """Put [start, end) on the clipboard exactly as Ctrl+C on that selection
+        would (createMimeDataFromSelection reads the widget's cursor, K-30 box
+        included). The user's cursor is put back before anything is deleted, so
+        the edit block opens where Delete's would — same Ctrl+Z caret."""
+        mine = self.textCursor()
+        tmp = QTextCursor(self.document())
+        tmp.setPosition(start)
+        tmp.setPosition(end, QTextCursor.MoveMode.KeepAnchor)
+        blocked = self.blockSignals(True)     # no toolbar refresh for a transient selection
+        try:
+            self.setTextCursor(tmp)
+            QApplication.clipboard().setMimeData(self.createMimeDataFromSelection())
+            self.setTextCursor(mine)
+        finally:
+            self.blockSignals(blocked)
+
+    def _delete_touching_locked(self, cur, backward: bool, copy: bool = False) -> bool:
         """Backspace/Delete-like keys. No selection: on a checked row → delete the
         row; merging a NON-empty neighbour into one → refused (an empty neighbour
         line may go: Qt then keeps the checked row's format). With a selection:
         any checked row it overlaps is taken whole; one it only touches at an edge
-        is left alone (the selection is trimmed off that line break)."""
+        is left alone (the selection is trimmed off that line break). copy (cut):
+        the final range goes to the clipboard first — before the extra line
+        break taken below, which only closes the gap."""
         doc = self.document()
         if not cur.hasSelection():
             blk = cur.block()
@@ -2340,6 +3787,8 @@ class NoteTextEdit(QTextEdit):
                     changed = True
         if s >= e:
             return True                          # nothing deletable is left
+        if copy:
+            self._copy_range(s, e)
         first, last = doc.findBlock(s), doc.findBlock(e)
         if (len(whole) == 1 and first.blockNumber() == last.blockNumber() == whole[0]
                 and s == first.position() and e == first.position() + first.length() - 1):
@@ -2351,49 +3800,48 @@ class NoteTextEdit(QTextEdit):
                 e += 1
             elif s > 0:
                 s -= 1
-        c = QTextCursor(doc)
+        c = self._undo_anchor()
         c.beginEditBlock()
         c.setPosition(s)
         c.setPosition(e, QTextCursor.MoveMode.KeepAnchor)
         c.removeSelectedText()
         self._reconcile_checklist()
+        self._apply_check_margins()
         c.endEditBlock()
         self.setTextCursor(c)
-        self._apply_check_margins()
         return True
 
-    def _drop_check_marker(self, block):
-        """Turn a checklist line back into a plain line: remove the "☐ " marker,
-        reset the char format and the indent. Shared by Enter and Backspace on an
-        empty item."""
+    def _drop_check_marker(self, block, keep_text: bool = False):
+        """Turn a checklist line back into a plain line: remove the "☐ " marker.
+        Enter / Delete on an empty item: reset the char format and exit to the
+        left margin. keep_text (Backspace at the text start, empty or not):
+        only the "☐ " goes, the text keeps its own format AND its place — one
+        indent level in, as Qt leaves a bullet item it takes out of a list; the
+        next Backspace (Qt's own rule) moves it to the edge. Sub-items left with
+        no parent move up a level in the same undo step."""
         doc = self.document()
-        c = QTextCursor(doc)
+        c = self._undo_anchor()
         c.beginEditBlock()
         c.setPosition(block.position())
-        c.movePosition(QTextCursor.MoveOperation.EndOfBlock,
-                       QTextCursor.MoveMode.KeepAnchor)
-        c.removeSelectedText()
-        c.setCharFormat(self._plain_format())
+        if keep_text:
+            text = block.text()
+            skip = self._box_len(text)
+            c.setPosition(block.position() + skip, QTextCursor.MoveMode.KeepAnchor)
+            c.removeSelectedText()
+        else:
+            c.movePosition(QTextCursor.MoveOperation.EndOfBlock,
+                           QTextCursor.MoveMode.KeepAnchor)
+            c.removeSelectedText()
+            c.setCharFormat(self._plain_format())
         bf = c.blockFormat()                # exit to the left margin, like bullets
-        bf.setIndent(0)
+        bf.setIndent(bf.indent() + 1 if keep_text else 0)
         c.setBlockFormat(bf)
+        if keep_text:
+            self._promote_orphans()   # its children lost their parent
         self._reconcile_checklist()   # this line is no longer a checklist item
+        self._apply_check_margins()   # this line is plain now → clear its inset
         c.endEditBlock()
         self.setTextCursor(c)
-        self._apply_check_margins()   # this line is plain now → clear its inset
-
-    def _change_indent(self, block, delta: int):
-        """Indent/outdent a checklist line for sub-items (0–6 levels). Re-parents
-        the line, so reconcile both the old and new parent afterwards."""
-        doc = self.document()
-        c = QTextCursor(doc)
-        c.beginEditBlock()
-        c.setPosition(block.position())
-        bf = c.blockFormat()
-        bf.setIndent(max(0, min(6, bf.indent() + delta)))
-        c.setBlockFormat(bf)
-        self._reconcile_checklist()
-        c.endEditBlock()
 
     def _delete_whole_line(self, block):
         """Remove an entire line (and close the gap) — used when Backspace/Delete
@@ -2403,9 +3851,9 @@ class NoteTextEdit(QTextEdit):
         doc = self.document()
         bn, total = block.blockNumber(), doc.blockCount()
         n_desc = len(self._descendants(bn)) if self._is_check_line(block.text()) else 0
+        step = self._begin_user_step()   # Ctrl+Z puts the caret back on this row
         c = QTextCursor(doc)
         c.setPosition(block.position())
-        c.beginEditBlock()
         c.movePosition(QTextCursor.MoveOperation.StartOfBlock)
         c.movePosition(QTextCursor.MoveOperation.EndOfBlock, QTextCursor.MoveMode.KeepAnchor)
         c.removeSelectedText()
@@ -2425,7 +3873,7 @@ class NoteTextEdit(QTextEdit):
             bf.setIndent(max(0, bf.indent() - 1))
             dc.setBlockFormat(bf)
         self._reconcile_checklist()   # removing a child can complete/uncomplete its parent
-        c.endEditBlock()
+        step.endEditBlock()
         self.setTextCursor(c)
 
     # ── reorder (Alt+↑/↓ and drag) ──────────────────────────────────────────────
@@ -2473,15 +3921,19 @@ class NoteTextEdit(QTextEdit):
         if dst_bn < 0 or dst_bn >= doc.blockCount() or src_bn == dst_bn:
             return
         step = 1 if dst_bn > src_bn else -1
-        cur = QTextCursor(doc)
+        cur = self._undo_anchor()
         cur.beginEditBlock()
         bn = src_bn
         while bn != dst_bn:
             self._swap_adjacent(bn, bn + step)
             bn += step
+        # A sub-item moved past a plain line has no parent there (review
+        # 2026-11 K-60, tester): up a level in the same step. (A swap keeps the
+        # line count, so the deferred promotion doesn't see it.)
+        self._promote_orphans()
         self._reconcile_checklist()   # reordering changes subtree membership
+        self.normalize_checkboxes()   # inside the block: one Ctrl+Z (K-22)
         cur.endEditBlock()
-        self.normalize_checkboxes()
         if keep_cursor:
             c = QTextCursor(doc)
             c.setPosition(doc.findBlockByNumber(dst_bn).position())
@@ -2564,13 +4016,13 @@ class NoteTextEdit(QTextEdit):
             sel.movePosition(QTextCursor.MoveOperation.EndOfBlock, QTextCursor.MoveMode.KeepAnchor)
             captured.append((sel.selection(), self._block_fmt(blk)))
 
-        cur = QTextCursor(doc)
+        cur = self._undo_anchor()
         cur.beginEditBlock()
         self._remove_block_range(a, b)
         dst_after = dst - count if dst > b else dst
         self._insert_blocks_at_gap(dst_after, captured)
+        self.normalize_checkboxes()   # inside the block: one Ctrl+Z (K-22)
         cur.endEditBlock()
-        self.normalize_checkboxes()
         if keep_cursor:
             tgt = doc.findBlockByNumber(min(dst_after, doc.blockCount() - 1))
             c = QTextCursor(doc)

@@ -5,10 +5,10 @@ from typing import TYPE_CHECKING
 
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel, QFrame,
-    QScrollArea, QTabWidget, QTabBar, QMessageBox, QLineEdit, QSizePolicy, QMenu,
+    QScrollArea, QTabWidget, QMessageBox, QLineEdit, QSizePolicy, QMenu,
 )
 from PyQt6.QtCore import Qt, QSize, QPoint
-from PyQt6.QtGui import QIcon, QTextDocument, QShortcut, QKeySequence, QColor
+from PyQt6.QtGui import QIcon, QShortcut, QKeySequence, QColor
 
 from .icons import (
     _SVG_TRASH, _SVG_EYE_OPEN, _SVG_EYE_CLOSED, _SVG_ARCHIVE,
@@ -17,7 +17,7 @@ from .icons import (
 )
 from .theme import (UI, _btn_primary, _btn_secondary, _btn_danger, note_ink, menu_style,
                     message_box_style, effective_note_color)
-from .i18n import tr
+from .i18n import tr, translate_yes_no
 
 if TYPE_CHECKING:
     from .app import StickyNotesApp
@@ -40,9 +40,6 @@ class ElidingLabel(QLabel):
     def setText(self, text: str):
         self._full = text
         self._apply()
-
-    def fullText(self) -> str:
-        return self._full
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -194,6 +191,11 @@ class NotesManager(QWidget):
         """)
         self._search.textChanged.connect(self._apply_filter)
         layout.addWidget(self._search)
+        # Open with the focus here, so typing searches right away. It used to
+        # start on "+" (first in the tab chain): Space made a new note and typed
+        # letters went nowhere (review 2026-11 K-82). _build_ui also runs on a
+        # live retheme, which rebuilds this box — the focus follows it.
+        self._search.setFocus()
 
         # ── Tabs: Active / Closed ─────────────────────────────────────────────
         self.tabs = QTabWidget()
@@ -330,7 +332,7 @@ class NotesManager(QWidget):
         if len(items) > capacity:
             QMessageBox.information(
                 self, tr("Partly Restored"),
-                tr("Restored {} note(s). {} could not be restored — the active limit ({}) was reached.").format(
+                tr("Restored: {}. Not restored: {} — the active limit ({}) was reached.").format(
                     capacity, len(items) - capacity, ACTIVE_LIMIT))
 
     def _restore_all(self):
@@ -355,9 +357,10 @@ class NotesManager(QWidget):
             return
         msg = QMessageBox(self)
         msg.setWindowTitle(tr("Delete All"))
-        msg.setText(tr("Permanently delete all {} note(s) in Trash?\nThis cannot be undone.").format(count))
+        msg.setText(tr("Permanently delete all notes in Trash ({})?\nThis cannot be undone.").format(count))
         msg.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
         msg.setDefaultButton(QMessageBox.StandardButton.No)
+        translate_yes_no(msg)
         choice = msg.exec()
         msg.deleteLater()
         if choice == QMessageBox.StandardButton.Yes:
@@ -529,7 +532,7 @@ class NotesManager(QWidget):
                     btn.setText("")
                 else:
                     btn.setText("👁" if visible else "—")
-                btn.setToolTip(tr("Hide Note") if visible else "Show Note")
+                btn.setToolTip(tr("Hide Note") if visible else tr("Show Note"))
 
             update_toggle(btn_toggle, is_visible)
             btn_toggle.setStyleSheet(f"""
@@ -551,7 +554,7 @@ class NotesManager(QWidget):
             # ── Archive button ────────────────────────────────────────────
             btn_arch = QPushButton()
             btn_arch.setFixedSize(30, 30)
-            btn_arch.setToolTip(tr("Archive"))
+            btn_arch.setToolTip(tr("Archive Note"))   # verb; "Archive" is the tab (K-104)
             _set_btn_icon(btn_arch, _SVG_ARCHIVE, 18, "🗄", fill=ink.icon)
             btn_arch.setStyleSheet(f"""
                 QPushButton {{ background: transparent; border: none;
@@ -565,10 +568,14 @@ class NotesManager(QWidget):
             restore_fn = (self.app_ref.unarchive_note if kind == "archive"
                           else self.app_ref.restore_from_trash)
             btn_restore = QPushButton(tr("Restore"))
-            btn_restore.setFixedSize(68, 30)
+            # Width follows the text (min. the old 68 px): a fixed 68 cut off
+            # "Wiederherstellen" / "Восстановить" on both sides (review K-103).
+            btn_restore.setFixedHeight(30)
+            btn_restore.setMinimumWidth(68)
             btn_restore.setStyleSheet(f"""
                 QPushButton {{ background: {ink.hover_bg}; border: none;
-                    border-radius: 4px; font-size: 13px; color: {ink.text}; }}
+                    border-radius: 4px; font-size: 13px; color: {ink.text};
+                    padding: 0 8px; }}
                 QPushButton:hover {{ background: {ink.active_bg}; }}
             """)
             btn_restore.clicked.connect(lambda _, d=data, fn=restore_fn: self._restore_one(d, fn))
@@ -667,10 +674,10 @@ class NotesManager(QWidget):
             self.tabs.setTabText(0, tr("Active ({}/{})").format(a_vis, total_a))
             self.tabs.setTabText(1, tr("Archive ({}/{})").format(r_vis, total_r))
             self.tabs.setTabText(2, tr("Trash ({}/{})").format(t_vis, total_t))
-            self._count_lbl.setText(tr("{} matches").format(a_vis + r_vis + t_vis))
+            self._count_lbl.setText(tr("Matches: {}").format(a_vis + r_vis + t_vis))
         else:
             self.tabs.setTabText(0, tr("Active ({})").format(total_a))
             self.tabs.setTabText(1, tr("Archive ({})").format(total_r))
             self.tabs.setTabText(2, tr("Trash ({})").format(total_t))
-            self._count_lbl.setText(tr("{} active · {} archived · {} in trash").format(total_a, total_r, total_t))
+            self._count_lbl.setText(tr("Active: {} · Archived: {} · Trash: {}").format(total_a, total_r, total_t))
 

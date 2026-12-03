@@ -16,6 +16,12 @@ from PyQt6.QtGui import QTextListFormat, QKeyEvent
 from PyQt6.QtCore import Qt, QEvent
 
 fails = []
+def box_inset(bf):
+    """Where a checklist row's box sits: the row HANGS (margin + the box's
+    width, first line pulled back by it — 2026-11-29), the box stays here."""
+    return round(bf.leftMargin() + bf.textIndent(), 6)
+
+
 def check(name, cond):
     print(f"  {'PASS' if cond else 'FAIL'}   {name}")
     if not cond: fails.append(name)
@@ -41,22 +47,24 @@ note2 = StickyNote(app, "m", {"id": "m", "geometry": [0, 0, 300, 200]})
 te2 = note2.text_edit
 cur = te2.textCursor(); cur.insertText("milk")
 te2.toggle_checklist()
-check("checklist line gets the base inset", te2.textCursor().blockFormat().leftMargin() == CHECK_LEFT_MARGIN)
+check("checklist line gets the base inset", box_inset(te2.textCursor().blockFormat()) == CHECK_LEFT_MARGIN)
 
 # New checklist item (Enter) inherits the inset.
 te2.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Return, Qt.KeyboardModifier.NoModifier))
-check("new checklist item keeps the inset", te2.textCursor().blockFormat().leftMargin() == CHECK_LEFT_MARGIN)
+check("new checklist item keeps the inset", box_inset(te2.textCursor().blockFormat()) == CHECK_LEFT_MARGIN)
 
 # Enter on the now-empty item exits to a plain line → inset cleared.
 te2.keyPressEvent(QKeyEvent(QEvent.Type.KeyPress, Qt.Key.Key_Return, Qt.KeyboardModifier.NoModifier))
-check("exiting the checklist clears the inset", te2.textCursor().blockFormat().leftMargin() == 0.0)
+check("exiting the checklist clears the inset", te2.textCursor().blockFormat().leftMargin() == 0.0
+      and te2.textCursor().blockFormat().textIndent() == 0.0)
 
 # Toggling a checklist back off also clears the inset.
 cur2 = te2.textCursor(); cur2.insertText("eggs")
 te2.toggle_checklist()
-check("toggled-on again has the inset", te2.textCursor().blockFormat().leftMargin() == CHECK_LEFT_MARGIN)
+check("toggled-on again has the inset", box_inset(te2.textCursor().blockFormat()) == CHECK_LEFT_MARGIN)
 te2.toggle_checklist()
-check("toggled back off clears the inset", te2.textCursor().blockFormat().leftMargin() == 0.0)
+check("toggled back off clears the inset", te2.textCursor().blockFormat().leftMargin() == 0.0
+      and te2.textCursor().blockFormat().textIndent() == 0.0)
 
 note.hide(); note.deleteLater(); note2.hide(); note2.deleteLater()
 print(f"\n{len(fails)} FAIL" if fails else "\nALL PASS")

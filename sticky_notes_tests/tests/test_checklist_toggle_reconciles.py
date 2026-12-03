@@ -35,12 +35,15 @@ doc = te.document()
 def g(bn):
     return doc.findBlockByNumber(bn).text()[:1]
 
-# two checked, indented children; "newparent" above is still plain text
+# two checked, indented children; "newparent" above is still plain text.
+# The indent is set directly: Tab no longer indents with no checklist row
+# above (review 2026-11 K-49) — but an older note can hold such rows.
 te.setPlainText("newparent\nchild1\nchild2")
 for bn in (1, 2):
     b = doc.findBlockByNumber(bn); c = te.textCursor(); c.setPosition(b.position()); te.setTextCursor(c)
     te.toggle_checklist()
-    te._change_indent(doc.findBlockByNumber(bn), +1)
+    bc = te.textCursor(); bc.setPosition(doc.findBlockByNumber(bn).position())
+    bf = bc.blockFormat(); bf.setIndent(1); bc.setBlockFormat(bf)
     te.toggle_checkbox(doc.findBlockByNumber(bn).position())
 check("setup: both children checked", g(1) == CHECK_DONE and g(2) == CHECK_DONE)
 

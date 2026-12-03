@@ -161,7 +161,11 @@ te.recolor_links(); app.processEvents()
 got = te.document().findBlockByNumber(0).charFormat().foreground().color().name()
 check("block char format no longer carries a link colour (bullet not blue)",
       got != "#0000ff")
-check("block char format falls back to the note's ink", got == te.checkbox_text_color)
+# No colour of its own (not the stored ink): Qt then draws the marker in the
+# palette — the note's ink in either theme. A stored #333333 there drew "1."
+# invisible on a dark note (review 2026-11 K-64).
+check("block char format falls back to the note's ink (no colour of its own)",
+      te.document().findBlockByNumber(0).charFormat().foreground().style() == Qt.BrushStyle.NoBrush)
 
 # a block char format the user legitimately coloured must be left alone
 te.clear(); app.processEvents()

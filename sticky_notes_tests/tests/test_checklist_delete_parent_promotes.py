@@ -32,6 +32,18 @@ for e in list(app.notes.values()):
 app.notes.clear()
 note = app.create_new_note()
 te = note.text_edit
+
+from PyQt6.QtTest import QTest as _QTest
+from PyQt6.QtCore import Qt as _Qt
+def press_tab(te, block, delta):
+    """Tab (+1) / Shift+Tab (-1) with the caret on `block` — the real key
+    path (_indent_check_rows), as a user indents (review 2026-11 K-113)."""
+    c = te.textCursor(); c.setPosition(block.position() + block.length() - 1); te.setTextCursor(c)
+    if delta > 0:
+        _QTest.keyClick(te, _Qt.Key.Key_Tab)
+    else:
+        _QTest.keyClick(te, _Qt.Key.Key_Backtab, _Qt.KeyboardModifier.ShiftModifier)
+
 doc = te.document()
 
 def indent(bn):
@@ -45,8 +57,8 @@ for bn in range(5):
     b = doc.findBlockByNumber(bn); c = te.textCursor(); c.setPosition(b.position()); te.setTextCursor(c)
     te.toggle_checklist()
 for bn, lvl in ((1, 1), (2, 1), (3, 2)):
-    te._change_indent(doc.findBlockByNumber(bn), +1)   # child1,child2 → 1
-te._change_indent(doc.findBlockByNumber(3), +1)         # grand → 2 (total)
+    press_tab(te, doc.findBlockByNumber(bn), +1)   # child1,child2 → 1
+press_tab(te, doc.findBlockByNumber(3), +1)         # grand → 2 (total)
 
 te._delete_whole_line(doc.findBlockByNumber(0))         # delete the parent
 # expected: child1(0) child2(0) grand(1) after(0)
@@ -62,11 +74,11 @@ te.setPlainText("A\nB\nC\nD")
 for bn in range(4):
     b = doc.findBlockByNumber(bn); c = te.textCursor(); c.setPosition(b.position()); te.setTextCursor(c)
     te.toggle_checklist()
-te._change_indent(doc.findBlockByNumber(1), +1)   # B → 1
-te._change_indent(doc.findBlockByNumber(2), +1)   # C → 1
-te._change_indent(doc.findBlockByNumber(2), +1)   # C → 2
-te._change_indent(doc.findBlockByNumber(3), +1)   # D → 1
-te._change_indent(doc.findBlockByNumber(3), +1)   # D → 2
+press_tab(te, doc.findBlockByNumber(1), +1)   # B → 1
+press_tab(te, doc.findBlockByNumber(2), +1)   # C → 1
+press_tab(te, doc.findBlockByNumber(2), +1)   # C → 2
+press_tab(te, doc.findBlockByNumber(3), +1)   # D → 1
+press_tab(te, doc.findBlockByNumber(3), +1)   # D → 2
 
 te._delete_whole_line(doc.findBlockByNumber(1))   # delete mid-level parent B
 # expected: A(0) / C(1) / D(1)  — C,D promoted from 2 to 1, under A

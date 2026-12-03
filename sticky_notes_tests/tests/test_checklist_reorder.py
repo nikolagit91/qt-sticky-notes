@@ -32,6 +32,18 @@ from sticky_notes.widgets import CHECK_EMPTY, CHECK_DONE, CHECK_HREF
 
 note = app.create_new_note()
 te = note.text_edit
+
+from PyQt6.QtTest import QTest as _QTest
+from PyQt6.QtCore import Qt as _Qt
+def press_tab(te, block, delta):
+    """Tab (+1) / Shift+Tab (-1) with the caret on `block` — the real key
+    path (_indent_check_rows), as a user indents (review 2026-11 K-113)."""
+    c = te.textCursor(); c.setPosition(block.position() + block.length() - 1); te.setTextCursor(c)
+    if delta > 0:
+        _QTest.keyClick(te, _Qt.Key.Key_Tab)
+    else:
+        _QTest.keyClick(te, _Qt.Key.Key_Backtab, _Qt.KeyboardModifier.ShiftModifier)
+
 doc = te.document()
 
 def texts():
@@ -46,7 +58,7 @@ def make_check_lines(lines, indents):
     for bn, ind in enumerate(indents):
         if ind:
             for _ in range(ind):
-                te._change_indent(doc.findBlockByNumber(bn), +1)
+                press_tab(te, doc.findBlockByNumber(bn), +1)
 
 # ── move_block: susjedna zamjena cuva tekst i indent ─────────────────────────
 make_check_lines(["A", "B", "C"], [0, 0, 0])

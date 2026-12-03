@@ -12,7 +12,7 @@ quirks (notably the pixel-vs-point default-font fix).
 import re
 
 from PyQt6.QtCore import Qt, QRectF, QPoint
-from PyQt6.QtGui import QTextListFormat, QPixmap, QPainter, QColor
+from PyQt6.QtGui import QTextListFormat, QPixmap, QPainter, QColor, QRegion, QTextCursor
 
 from .widgets import CHECK_EMPTY, CHECK_DONE
 
@@ -56,7 +56,8 @@ def to_plain_text(document) -> str:
     lines = []
     block = document.firstBlock()
     while block.isValid():
-        text = block.text()
+        # Web text brings no-break spaces; Qt's own toPlainText writes a space.
+        text = block.text().replace("\u00a0", " ")
         try:
             lst = block.textList()
         except Exception:
@@ -65,15 +66,21 @@ def to_plain_text(document) -> str:
             fmt = lst.format()
             indent = max(0, fmt.indent() - 1)
             marker = _marker(fmt.style(), lst.itemNumber(block))
-            lines.append("    " * indent + marker + text)
+            prefix = "    " * indent + marker
         else:
+            # A checklist level (or an indented plain line) is the block's
+            # indent: indented like a bullet sub-list (review 2026-11 K-67).
+            prefix = "    " * max(0, block.blockFormat().indent())
             # Render checklist boxes as ASCII so .txt stays readable everywhere.
             if text[:1] in (CHECK_EMPTY, CHECK_DONE):
-                mark = "[x] " if text[0] == CHECK_DONE else "[ ] "
-                rest = text[2:] if (len(text) > 1 and text[1] == " ") else text[1:]
-                lines.append(mark + rest)
-            else:
-                lines.append(text)
+                prefix += "[x] " if text[0] == CHECK_DONE else "[ ] "
+                text = text[2:] if (len(text) > 1 and text[1] == " ") else text[1:]
+        # A line break INSIDE the line (Shift+Enter in a list item, a pasted
+        # <br>: U+2028) is a real new line — written raw, some editors showed
+        # none (K-71) — continuing under the item's text, as on screen (K-76).
+        first, *more = text.split("\u2028")
+        lines.append(prefix + first)
+        lines.extend((" " * len(prefix) + m) if m else "" for m in more)  # K-78
         block = block.next()
     return "\n".join(lines).rstrip() + "\n"
 
@@ -82,8 +89,11 @@ def suggest_filename(plain_text: str) -> str:
     """Derive a safe base filename (no extension) from the note's first line."""
     first = ""
     for line in plain_text.splitlines():
-        if line.strip():
-            first = line.strip()
+        line = line.strip()
+        if line[:1] in (CHECK_EMPTY, CHECK_DONE):      # not "☐ kupiti.pdf" (K-73)
+            line = line[1:].strip()
+        if line:
+            first = line
             break
     if not first:
         return "note"
@@ -125,6 +135,8 @@ def to_odt(document, path: str) -> None:
     _restore_code_fills(doc, note_ink(QColor("#ffffff")))
     _odt_join_code_lines(doc)
     _odt_code_blocks(doc)
+    _print_hang(doc, _BOX_FONT)
+    _odt_indents(doc)
     _odt_font_families(doc)
     _odt_checkboxes(doc)
     _flatten_alpha(doc)
@@ -212,6 +224,35 @@ def _display_palette(doc, dark: bool) -> None:
 _BOX_FONT = "DejaVu Sans"
 
 
+def _print_hang(doc, box_family: str = None) -> None:
+    """On a CLONE: re-measure each checklist row's hanging indent for the box
+    as PRINTED. The editor lays the box out 1.15× (its highlighter) and hangs
+    the row by that width; a clone has no highlighter, so the printed box is
+    smaller and the row's further lines sat a few px right of its text (PDF
+    and ODT, measured 2026-11-29). `box_family`: the font the box is written
+    in (ODT, _odt_checkboxes). The box itself stays where it was."""
+    from PyQt6.QtGui import QTextCursor, QTextCharFormat, QTextBlockFormat, QFontMetricsF
+    df = doc.defaultFont()
+    b = doc.begin()
+    while b.isValid():
+        t = b.text()
+        bf = b.blockFormat()
+        if t[:1] in (CHECK_EMPTY, CHECK_DONE) and bf.textIndent() < 0:
+            box = QTextCharFormat(b.begin().fragment().charFormat())
+            if box_family:
+                box.setFontFamilies([box_family])
+            w = QFontMetricsF(box.font().resolve(df)).horizontalAdvance(t[0])
+            if t[1:2] in (" ", "\u00a0"):
+                c = QTextCursor(b)
+                c.setPosition(b.position() + 2)        # format of the char before: the space
+                w += QFontMetricsF(c.charFormat().font().resolve(df)).horizontalAdvance(t[1])
+            nbf = QTextBlockFormat(bf)
+            nbf.setLeftMargin(bf.leftMargin() + bf.textIndent() + w)   # box column + width
+            nbf.setTextIndent(-w)
+            QTextCursor(b).setBlockFormat(nbf)
+        b = b.next()
+
+
 def _odt_checkboxes(doc) -> None:
     """On a CLONE for ODT: make checklist boxes plain monochrome glyphs.
     - ☑ (U+2611) also has an emoji form, and the text font lacks it, so
@@ -225,7 +266,7 @@ def _odt_checkboxes(doc) -> None:
     blk = doc.begin()
     while blk.isValid():
         if blk.text()[:1] in (CHECK_EMPTY, CHECK_DONE):
-            ends = 2 if blk.text()[1:2] == " " else 1      # the box and its space
+            ends = 2 if blk.text()[1:2] in (" ", "\u00a0") else 1   # the box and its space
             for i in range(ends):
                 c = QTextCursor(doc)
                 c.setPosition(blk.position() + i)
@@ -442,6 +483,24 @@ def _odt_code_blocks(doc) -> None:
         blk = blk.next()
 
 
+def _odt_indents(doc) -> None:
+    """On a CLONE for ODT: fold a line's indent LEVEL into its left margin, as
+    the note lays it out (level × the document's indent width). Qt 6.4's ODF
+    writer writes margin-left = margin + indent — the level as ONE pixel — so a
+    checklist sub-item sat flush with its parent (review 2026-11 K-66). List
+    lines are left alone: their level is in the list style."""
+    from PyQt6.QtGui import QTextCursor
+    step = doc.indentWidth()
+    blk = doc.firstBlock()
+    while blk.isValid():
+        bf = blk.blockFormat()
+        if bf.indent() > 0 and blk.textList() is None:
+            bf.setLeftMargin(bf.leftMargin() + bf.indent() * step)
+            bf.setIndent(0)
+            QTextCursor(blk).setBlockFormat(bf)
+        blk = blk.next()
+
+
 def _odt_code_padding(path: str) -> None:
     """Give the written ODT's code paragraphs padding (Qt's ODF writer has none,
     so this edits content.xml): it insets EVERY line of the box — a first-line
@@ -523,6 +582,7 @@ def to_pdf(document, path: str, page_color: str = None) -> None:
 
     doc = document.clone()
     doc.setDefaultFont(document.defaultFont())
+    _print_hang(doc)
 
     # On screen a code block's background is a transparent marker (the visible
     # rounded box is painted by the editor's paintEvent, which drawContents does
@@ -606,6 +666,7 @@ def to_pdf(document, path: str, page_color: str = None) -> None:
 
 
 PNG_SCALE = 3   # render at 3x the note's on-screen size, so the image stays crisp when zoomed
+PNG_MAX_PX = 32000   # device-pixel height cap: a very long note drops to a lower scale
 
 
 def render_note_png(note, path: str, scale: int = PNG_SCALE) -> None:
@@ -613,11 +674,22 @@ def render_note_png(note, path: str, scale: int = PNG_SCALE) -> None:
     rounded rectangle with the note's live text composited on top (no header or
     toolbar). The note's opacity setting is ignored — the paper is fully opaque.
 
+    The WHOLE note, not just the part scrolled into view (K-70): the text edit is
+    rendered in viewport-high strips, scrolled to each in turn, so everything the
+    editor paints itself (code boxes, inline chips, the dark-note highlighter)
+    comes out exactly as on screen. Each strip draws only rows not drawn yet —
+    redrawing an antialiased edge would blend it twice. The selection and the
+    caret are left out, and hover overlays (K-74); scroll, cursor, interaction
+    flags and the overlays are restored after.
+
     Rendered at `scale`x the on-screen size onto a high-DPI pixmap so glyphs are
     rasterised at full resolution (crisp when zoomed), not upscaled afterwards.
     Raises IOError if the file can't be written."""
     te = note.text_edit
-    w, h = te.width(), te.height()
+    bar = te.verticalScrollBar()
+    vp = te.viewport().geometry()             # viewport rect inside the text edit
+    w, h = te.width(), te.height() + bar.maximum()
+    scale = max(1, min(scale, PNG_MAX_PX // max(1, h)))
 
     canvas = QPixmap(w * scale, h * scale)
     canvas.setDevicePixelRatio(scale)         # paint in logical coords, store at scale x
@@ -630,10 +702,47 @@ def render_note_png(note, path: str, scale: int = PNG_SCALE) -> None:
     painter.setPen(Qt.PenStyle.NoPen)
     painter.setBrush(paper)
     painter.drawRoundedRect(QRectF(0, 0, w, h), 10.0, 10.0)
-    # DrawChildren (not the window background) keeps the text_edit's transparent
-    # backdrop from painting over the paper — only the text is drawn.
-    te.render(painter, QPoint(0, 0), flags=te.RenderFlag.DrawChildren)
-    painter.end()
+
+    from PyQt6.QtWidgets import QWidget
+    # Hover overlays living in the viewport (the code block's Copy button, the
+    # drag-reorder line) are UI, not the note — keep them out of the image (K-74).
+    overlays = [ov for ov in te.viewport().findChildren(
+                    QWidget, options=Qt.FindChildOption.FindDirectChildrenOnly) if ov.isVisible()]
+    scroll = bar.value()
+    cursor = QTextCursor(te.textCursor())
+    flags = te.textInteractionFlags()
+    # The code boxes and chips follow the note's background opacity on screen;
+    # on the image's SOLID paper that only faded them (K-77) — draw them solid.
+    alpha = te.paper_alpha
+    blocked = te.blockSignals(True)           # a temporary cursor is not a user move
+    try:
+        for ov in overlays:
+            ov.hide()
+        te.paper_alpha = 255
+        bare = QTextCursor(cursor); bare.clearSelection()
+        te.setTextCursor(bare)                                  # no selection drawn
+        te.setTextInteractionFlags(Qt.TextInteractionFlag.NoTextInteraction)  # no caret
+        drawn, v = 0, 0                       # canvas rows done; current scroll
+        while True:
+            bar.setValue(v)
+            top = max(0, drawn - v)           # first not-yet-drawn row, text-edit coords
+            # DrawChildren (not the window background) keeps the text_edit's
+            # transparent backdrop from painting over the paper — only the text.
+            te.render(painter, QPoint(0, v + top), QRegion(0, top, w, te.height() - top),
+                      te.RenderFlag.DrawChildren)
+            drawn = v + vp.bottom() + 1
+            if v >= bar.maximum():
+                break
+            v = min(v + vp.height(), bar.maximum())
+    finally:
+        te.paper_alpha = alpha
+        te.setTextInteractionFlags(flags)
+        te.setTextCursor(cursor)
+        bar.setValue(scroll)
+        for ov in overlays:
+            ov.show()
+        te.blockSignals(blocked)
+        painter.end()
 
     if not canvas.save(path, "PNG"):
         raise IOError(f"Could not write PNG to {path}")
