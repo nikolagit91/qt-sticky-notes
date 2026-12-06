@@ -86,7 +86,8 @@ open(bak("archived", "chosen"), "w", encoding="utf-8").write("[]")
 check("restore_backup vrati True", app.restore_backup("chosen") is True)
 check("bilješke su iz izabrane generacije", texts() == ["CHOSEN"])
 
-print("Pad usred dnevnog osvježavanja najnovije generacije")
+print("Pad usred pisanja PREKO postojeće generacije (ista oznaka — dvije u istoj sekundi;\n"
+      "  do K-119 i dnevno osvježavanje najnovije)")
 newest = app.list_backups()[0]
 good = open(newest["files"]["notes"], encoding="utf-8").read()
 only("NEW STATE")
@@ -98,15 +99,15 @@ def crashing_copy2(src, dst, *a, **k):
     raise OSError("simulated power cut")               # …then the crash
 st.shutil.copy2 = crashing_copy2
 try:
-    app._refresh_newest_backup()
+    app._new_backup_generation(tag=newest["tag"])
 finally:
     st.shutil.copy2 = real_copy2
 after = open(newest["files"]["notes"], encoding="utf-8").read()
 check("najnoviji .bak i dalje ispravan JSON", app._try_read_list(newest["files"]["notes"]) is not None)
 check("…i ima staro (cijelo) stanje", after == good)
 
-print("Uspješno osvježavanje i dalje radi")
-app._refresh_newest_backup()
+print("Uspješno pisanje i dalje radi")
+app._new_backup_generation(tag=newest["tag"])
 check("najnoviji .bak sad ima novo stanje",
       "NEW STATE" in open(newest["files"]["notes"], encoding="utf-8").read())
 check("nema zaostalih .tmp u backups/",

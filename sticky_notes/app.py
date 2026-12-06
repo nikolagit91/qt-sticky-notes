@@ -106,6 +106,8 @@ class StickyNotesApp(StorageMixin, SettingsMixin, TrayMixin, QApplication):
         self.archived_notes: list[dict] = []
         self._storage_alerts: list[str] = []   # user-facing messages from corrupt-file recovery
         self._notes_load_failed = False         # suppress the welcome note if notes couldn't load
+        self._failed_writes: set = set()        # data files whose last write failed (K-118: warn once)
+        self._save_warnings: list = []          # open "Saving failed" boxes (kept alive)
         self._manager = None
         self._search_palette = None
         self._open_windows: list = []           # non-modal top-level dialogs (settings/about)
@@ -146,7 +148,7 @@ class StickyNotesApp(StorageMixin, SettingsMixin, TrayMixin, QApplication):
         self._theme_override_until = None    # wall-clock moment the override expires (K-91)
         self._default_font_size   = 13
         self._backup_timer = QTimer(self)
-        self._backup_timer.timeout.connect(self._force_backup)
+        self._backup_timer.timeout.connect(self._interval_backup)
 
         # Global save scheduler — max one save per second regardless of note count
         self._global_save_timer = QTimer(self)
@@ -322,10 +324,14 @@ class StickyNotesApp(StorageMixin, SettingsMixin, TrayMixin, QApplication):
         if note_id not in self.notes:
             return
         note = self.notes[note_id]
+        # Both files are written NOW, in this order: a crash between them
+        # leaves the note in both (resolved on load), never in neither. With
+        # the active save delayed by save_notes (1 s) a crash in that second
+        # left a duplicate that later opened as two windows (review K-121).
         self._push_trash(note.get_data())
         self._close_note_widget(note)
         del self.notes[note_id]
-        self.save_notes()
+        self._do_save()
         self._refresh_manager()
         QTimer.singleShot(2000, self._trim_memory)
 
@@ -347,10 +353,13 @@ class StickyNotesApp(StorageMixin, SettingsMixin, TrayMixin, QApplication):
         note = StickyNote(self, note_data.get("id"), note_data)
         self._drop_stale_reminder(note)
         self.notes[note.note_id] = note
+        note.set_hidden(False)     # a restored note is shown (clear a stale hidden flag)
+        # Active first, then Trash — both now (K-121): the Trash used to be
+        # written at once and the active list 1 s later, so a crash in that
+        # second lost the note from both.
+        self._do_save()
         self.trash_notes = [n for n in self.trash_notes if n["id"] != note_data["id"]]
         self._save_trash_notes()
-        note.set_hidden(False)     # a restored note is shown (clear a stale hidden flag)
-        self.save_notes()
         self._refresh_manager()
         return True
 
@@ -380,10 +389,10 @@ class StickyNotesApp(StorageMixin, SettingsMixin, TrayMixin, QApplication):
             return False
         note = self.notes[note_id]
         self.archived_notes.insert(0, note.get_data())
-        self._save_archived_notes()
+        self._save_archived_notes()      # Archive first, then active — both now (K-121)
         self._close_note_widget(note)
         del self.notes[note_id]
-        self.save_notes()
+        self._do_save()
         self._refresh_manager()
         QTimer.singleShot(2000, self._trim_memory)
         return True
@@ -396,19 +405,21 @@ class StickyNotesApp(StorageMixin, SettingsMixin, TrayMixin, QApplication):
         note = StickyNote(self, note_data.get("id"), note_data)
         self._drop_stale_reminder(note)
         self.notes[note.note_id] = note
+        note.set_hidden(False)     # an unarchived note is shown (clear a stale hidden flag)
+        self._do_save()            # active first, then Archive — both now (K-121)
         self.archived_notes = [n for n in self.archived_notes if n["id"] != note_data["id"]]
         self._save_archived_notes()
-        note.set_hidden(False)     # an unarchived note is shown (clear a stale hidden flag)
-        self.save_notes()
         self._refresh_manager()
         return True
 
     def archive_to_trash(self, note_data: dict):
         """Move an archived note straight into Trash (Archive → Trash), applying
         the Trash FIFO cap. No Active slot is used, so no limit check needed."""
+        # Trash first, then Archive (K-121): a crash between them leaves the
+        # note in both (resolved on load), not in neither.
+        self._push_trash(note_data)
         self.archived_notes = [n for n in self.archived_notes if n["id"] != note_data["id"]]
         self._save_archived_notes()
-        self._push_trash(note_data)
         self._refresh_manager()
 
     def _apply_note_opacity(self):
@@ -567,18 +578,69 @@ class StickyNotesApp(StorageMixin, SettingsMixin, TrayMixin, QApplication):
         except RuntimeError:
             pass
 
+    def _on_current_workspace(self, note) -> bool:
+        """False only when the note is KNOWN to sit on another workspace.
+        Activating such a window makes GNOME switch the user to that workspace,
+        so a raise of many notes flicked between workspaces (user report
+        2026-12-03). Unknown (off X11, hidden = unmapped → no property) → True,
+        i.e. the old behaviour."""
+        try:
+            desk = x11.get_desktop(int(note.winId()))
+        except RuntimeError:
+            return True
+        cur = x11.current_desktop()
+        if desk is None or cur is None:
+            return True
+        return desk == x11.ALL_DESKTOPS or desk == cur
+
+    def _pull_to_current_workspace(self, widget):
+        """Move a window that is KNOWN to sit on another workspace to the one the
+        user is on. Must run BEFORE the window is activated: activating it where
+        it is would switch the user there (measured, spike4_pull.py). Unknown
+        (off X11, hidden = unmapped) or on all workspaces → left alone."""
+        try:
+            wid = int(widget.winId())
+        except RuntimeError:
+            return
+        desk = x11.get_desktop(wid)
+        cur = x11.current_desktop()
+        if desk is None or cur is None or desk in (cur, x11.ALL_DESKTOPS):
+            return
+        x11.move_to_desktop(wid, cur)
+
     def show_all_notes(self):
-        """Manager has last word — show every note regardless of pin or lock state.
-        Then behaves like the tray raise: clicking one shown note drops the
-        others, leaving the app drops them all (pinned notes stay on top)."""
+        """Show All from the tray / IPC: every note on THIS workspace, regardless
+        of pin or lock state. Then behaves like the tray raise: clicking one shown
+        note drops the others, leaving the app drops them all (pinned notes stay
+        on top). A note already shown on ANOTHER workspace is left there: fronting
+        it would switch the user to that workspace (see _on_current_workspace).
+        Hidden notes are unmapped, so they map on the current workspace."""
+        self._show_all(pull_here=False)
+
+    def show_all_notes_here(self):
+        """Show All from the MANAGER — the Manager has the last word: every note,
+        wherever it is, is moved to the workspace the user is on, then shown.
+        (Not a parameter of show_all_notes: signals pass `checked` positionally.)"""
+        self._show_all(pull_here=True)
+
+    def _show_all(self, pull_here: bool):
+        # pull_here does NOT re-check the workspace after the move: the WM applies
+        # it asynchronously, so a re-read could still see the old workspace.
+        shown = []
         for n in self.notes.values():
+            if pull_here:
+                self._pull_to_current_workspace(n)
+            elif not self._on_current_workspace(n):
+                continue
             n.set_hidden(False)
+            shown.append(n)
         self.save_notes()          # persist so they stay shown across restarts
         self._refresh_manager()
-        self._start_tray_raise_session([n for n in self.notes.values() if not n._pinned])
+        self._start_tray_raise_session([n for n in shown if not n._pinned])
 
     def raise_visible_notes(self):
-        """Bring every visible (non-hidden), non-pinned note to the front.
+        """Bring every visible (non-hidden), non-pinned note on the CURRENT
+        workspace to the front (see _on_current_workspace).
 
         Triggered by the tray scroll-up gesture. Pinned notes are already
         always-on-top so they're left untouched; hidden notes stay hidden (this
@@ -589,7 +651,7 @@ class StickyNotesApp(StorageMixin, SettingsMixin, TrayMixin, QApplication):
         drops them all, as before."""
         raised = []
         for n in self.notes.values():
-            if not n._hidden and not n._pinned:
+            if not n._hidden and not n._pinned and self._on_current_workspace(n):
                 self._bring_to_front(n)
                 raised.append(n)
         self._start_tray_raise_session(raised)
@@ -731,6 +793,9 @@ class StickyNotesApp(StorageMixin, SettingsMixin, TrayMixin, QApplication):
         # by raise order instead of keeping DIALOG-type windows above the Manager
         # (which is what made it sink behind an open Settings). raise/activate then
         # decides the order.
+        # The Manager comes to the user's workspace instead of switching the user
+        # to wherever it was left open.
+        self._pull_to_current_workspace(self._manager)
         self._bring_to_front(self._manager)
 
     def _reconcile_pin_stacking(self):
@@ -979,9 +1044,12 @@ X-GNOME-Autostart-enabled=true
         dlg.activateWindow()
 
     def _raise_if_open(self, title: str) -> bool:
-        """If a tracked window with this title is already open, focus it."""
+        """If a tracked window with this title is already open, focus it. Like the
+        Manager (show_manager), it comes to the user's workspace first — activating
+        it where it was left would switch the user there."""
         for w in self._open_windows:
             if w.windowTitle() == title and w.isVisible():
+                self._pull_to_current_workspace(w)
                 w.raise_()
                 w.activateWindow()
                 return True
@@ -1876,9 +1944,11 @@ X-GNOME-Autostart-enabled=true
 
         backup_hint = QLabel(tr(
             "Backups save copies of ALL your notes (active, archived and trash) in a "
-            "backups folder on this computer. \"Backup Now\" and the auto-backup "
-            "interval each add a new restore point (the 5 most recent are kept); the "
-            "daily auto-backup keeps the latest one fresh. \"Restore from Backup…\" "
+            "backups folder on this computer. \"Backup Now\", the auto-backup "
+            "interval and the daily auto-backup each add a new restore point; an "
+            "automatic one is skipped when nothing has changed. The 5 most recent are "
+            "kept, plus the last one from each of the 5 most recent days. "
+            "\"Restore from Backup…\" "
             "lets you pick which one to go back to (this overwrites your current notes)."))
         backup_hint.setWordWrap(True)
         backup_hint.setStyleSheet(UI.HINT_STYLE)
@@ -2115,7 +2185,8 @@ X-GNOME-Autostart-enabled=true
         head = QLabel(tr("Restore your notes from an earlier backup"))
         head.setStyleSheet(UI.SECTION_STYLE)
         outer.addWidget(head)
-        hint = QLabel(tr("The 5 most recent backups. Restoring overwrites your current "
+        hint = QLabel(tr("The 5 most recent backups, plus the last one from each of the "
+                         "5 most recent days. Restoring overwrites your current "
                          "notes and cannot be undone — press \"Backup Now\" first if you "
                          "want to keep them."))
         hint.setStyleSheet(UI.HINT_STYLE)

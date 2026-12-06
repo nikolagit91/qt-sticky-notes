@@ -6,7 +6,7 @@
 # and launches it once so it registers its app-menu launcher, autostart entry
 # and the three global shortcuts. Re-runnable (updates the copied code).
 #
-# Usage:   ./install.sh
+# Usage:   ./install.sh        (NOT with sudo — it asks for the password itself)
 # Install dir can be overridden:   INSTALL_DIR=~/Applications/sticky-notes ./install.sh
 #
 set -euo pipefail
@@ -24,6 +24,15 @@ ok()   { printf '\033[32m✓ %s\033[0m\n' "$*"; }
 err()  { printf '\033[31m✗ %s\033[0m\n' "$*" >&2; }
 
 # ── Preconditions ─────────────────────────────────────────────────────────────
+# Never as root: under `sudo ./install.sh` HOME is /root, so the code, data,
+# launcher and autostart all land in root's home and the app runs as root —
+# nothing reaches the user. The script calls sudo itself for apt.
+if [ "$(id -u)" -eq 0 ]; then
+    err "Don't run install.sh as root (with sudo)."
+    err "Run it without sudo:  ./install.sh"
+    err "The script asks for your password itself when it installs packages."
+    exit 1
+fi
 [ -f "$SRC/__main__.py" ] || {
     err "Can't find the 'sticky_notes' folder next to this script:"
     err "  $SRC"

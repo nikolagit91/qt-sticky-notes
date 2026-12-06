@@ -247,7 +247,7 @@ class NotesManager(QWidget):
 
         # Active tab buttons
         self._btn_show_all = QPushButton(tr("Show All"))
-        self._btn_show_all.clicked.connect(self.app_ref.show_all_notes)
+        self._btn_show_all.clicked.connect(self.app_ref.show_all_notes_here)   # Manager has the last word: pulls every note here
         self._btn_show_all.setStyleSheet(_btn_primary())
 
         self._btn_close_all = QPushButton(tr("Hide All"))

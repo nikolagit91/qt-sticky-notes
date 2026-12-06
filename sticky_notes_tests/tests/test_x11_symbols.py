@@ -34,7 +34,8 @@ check(f"_libx11() loads without error (got: {err!r})", err is None)
 # Every symbol we declared must actually be resolvable in libX11.
 for sym in ("XOpenDisplay", "XInternAtom", "XChangeProperty", "XGetWMHints",
             "XAllocWMHints", "XSetWMHints", "XFree", "XFlush",
-            "XDefaultRootWindow", "XSendEvent", "XGetWMProtocols", "XSetWMProtocols"):
+            "XDefaultRootWindow", "XSendEvent", "XGetWMProtocols", "XSetWMProtocols",
+            "XGetWindowProperty"):
     ok = True
     try:
         getattr(x11._libx11(), sym)
@@ -49,6 +50,9 @@ for call, label in [
     (lambda: x11.set_above(123, True),     "set_above"),
     (lambda: x11.restack_below(123),       "restack_below"),
     (lambda: x11.set_focusable(123, False), "set_focusable"),
+    (lambda: x11.get_desktop(123),         "get_desktop"),
+    (lambda: x11.current_desktop(),        "current_desktop"),
+    (lambda: x11.move_to_desktop(123, 0),  "move_to_desktop"),
 ]:
     ok = True
     try:
@@ -56,6 +60,12 @@ for call, label in [
     except Exception:
         ok = False
     check(f"{label}() never raises off-X11", ok)
+
+# Off X11 the workspace helpers report "unknown", which callers treat as the
+# old behaviour (raise / show everything) — not a made-up workspace.
+check("get_desktop() off-X11 → None", x11.get_desktop(123) is None)
+check("current_desktop() off-X11 → None", x11.current_desktop() is None)
+check("move_to_desktop() off-X11 → False", x11.move_to_desktop(123, 0) is False)
 
 print(f"\n{len(fails)} FAIL" if fails else "\nALL PASS")
 sys.exit(1 if fails else 0)

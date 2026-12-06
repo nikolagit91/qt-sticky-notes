@@ -329,6 +329,12 @@ _TRANSLATIONS = {
         "Restore from Backup": "Aus Sicherung wiederherstellen",
         "Notes recovery": "Notizwiederherstellung",
         "Some data files could not be read.": "Einige Datendateien konnten nicht gelesen werden.",
+        'Saving failed': 'Speichern fehlgeschlagen',
+        'Your changes could not be saved to "{name}".': 'Deine Änderungen konnten nicht in „{name}” gespeichert werden.',
+        'Check that the disk is not full and that the folder can be written to. Sticky Notes keeps trying; until it succeeds, your latest changes exist only in the open notes, so do not quit the app.': 'Prüfe, ob der Datenträger voll ist und ob in den Ordner geschrieben werden darf. Sticky Notes versucht es weiter; bis es klappt, gibt es deine letzten Änderungen nur in den offenen Notizen — beende die App also nicht.',
+        'Backup failed': 'Sicherung fehlgeschlagen',
+        'A backup could not be created in the "{name}" folder.': 'Im Ordner „{name}” konnte keine Sicherung erstellt werden.',
+        'Your notes themselves are saved, but this restore point is missing. Check that the disk is not full and that the folder can be written to.': 'Deine Notizen selbst sind gespeichert, aber dieser Wiederherstellungspunkt fehlt. Prüfe, ob der Datenträger voll ist und ob in den Ordner geschrieben werden darf.',
         '"{name}" could not be read and no valid backup was found.':
             '„{name}” konnte nicht gelesen werden und es wurde keine gültige Sicherung gefunden.',
         'The damaged file was kept as "{kept}".':
@@ -441,26 +447,11 @@ _TRANSLATIONS = {
 
         # ---- settings: Backup tab + restore dialogs ----
         "Backups": "Sicherungen",
-        "Backups save copies of ALL your notes (active, archived and trash) in a "
-        "backups folder on this computer. \"Backup Now\" and the auto-backup "
-        "interval each add a new restore point (the 5 most recent are kept); the "
-        "daily auto-backup keeps the latest one fresh. \"Restore from Backup…\" "
-        "lets you pick which one to go back to (this overwrites your current notes).":
-            "Sicherungen speichern Kopien ALLER deiner Notizen (aktiv, archiviert und "
-            "Papierkorb) in einem backups-Ordner auf diesem Computer. „Jetzt sichern” und "
-            "das Intervall der automatischen Sicherung fügen jeweils einen neuen "
-            "Wiederherstellungspunkt hinzu (die 5 neuesten werden aufbewahrt); die tägliche "
-            "automatische Sicherung hält die neueste aktuell. „Aus Sicherung "
-            "wiederherstellen…” lässt dich auswählen, zu welcher du zurückkehren möchtest "
-            "(dies überschreibt deine aktuellen Notizen).",
+        'Backups save copies of ALL your notes (active, archived and trash) in a backups folder on this computer. "Backup Now", the auto-backup interval and the daily auto-backup each add a new restore point; an automatic one is skipped when nothing has changed. The 5 most recent are kept, plus the last one from each of the 5 most recent days. "Restore from Backup…" lets you pick which one to go back to (this overwrites your current notes).': 'Sicherungen speichern Kopien ALLER deiner Notizen (aktiv, archiviert und Papierkorb) in einem backups-Ordner auf diesem Computer. „Jetzt sichern”, das Intervall der automatischen Sicherung und die tägliche automatische Sicherung fügen jeweils einen neuen Wiederherstellungspunkt hinzu; eine automatische Sicherung wird übersprungen, wenn sich nichts geändert hat. Aufbewahrt werden die 5 neuesten sowie die jeweils letzte der 5 jüngsten Tage. „Aus Sicherung wiederherstellen…” lässt dich auswählen, zu welcher du zurückkehren möchtest (dies überschreibt deine aktuellen Notizen).',
         "Restore from Backup…": "Aus Sicherung wiederherstellen…",
         "Restore your notes from an earlier backup": "Stelle deine Notizen aus einer früheren Sicherung wieder her",
-        "The 5 most recent backups. Restoring overwrites your current "
-        "notes and cannot be undone — press \"Backup Now\" first if you "
-        "want to keep them.":
-            "Die 5 neuesten Sicherungen. Die Wiederherstellung überschreibt deine "
-            "aktuellen Notizen und kann nicht rückgängig gemacht werden — drücke zuerst "
-            "„Jetzt sichern”, wenn du sie behalten möchtest.",
+        'The 5 most recent backups, plus the last one from each of the 5 most recent days. Restoring overwrites your current notes and cannot be undone — press "Backup Now" first if you want to keep them.':
+            'Die 5 neuesten Sicherungen sowie die jeweils letzte der 5 jüngsten Tage. Die Wiederherstellung überschreibt deine aktuellen Notizen und kann nicht rückgängig gemacht werden — drücke zuerst „Jetzt sichern”, wenn du sie behalten möchtest.',
         "No backups yet.": "Noch keine Sicherungen.",
         "(latest)": "(neueste)",
         "Restore selected": "Auswahl wiederherstellen",
@@ -740,6 +731,12 @@ _TRANSLATIONS = {
         "Restore from Backup": "Restaurar desde copia de seguridad",
         "Notes recovery": "Recuperación de notas",
         "Some data files could not be read.": "Algunos archivos de datos no se pudieron leer.",
+        'Saving failed': 'Error al guardar',
+        'Your changes could not be saved to "{name}".': 'No se pudieron guardar tus cambios en "{name}".',
+        'Check that the disk is not full and that the folder can be written to. Sticky Notes keeps trying; until it succeeds, your latest changes exist only in the open notes, so do not quit the app.': 'Comprueba que el disco no esté lleno y que se pueda escribir en la carpeta. Sticky Notes sigue intentándolo; hasta que lo consiga, tus últimos cambios solo existen en las notas abiertas, así que no cierres la aplicación.',
+        'Backup failed': 'Error en la copia de seguridad',
+        'A backup could not be created in the "{name}" folder.': 'No se pudo crear una copia de seguridad en la carpeta «{name}».',
+        'Your notes themselves are saved, but this restore point is missing. Check that the disk is not full and that the folder can be written to.': 'Tus notas sí están guardadas, pero falta este punto de restauración. Comprueba que el disco no esté lleno y que se pueda escribir en la carpeta.',
         '"{name}" could not be read and no valid backup was found.':
             '"{name}" no se pudo leer y no se encontró ninguna copia de seguridad válida.',
         'The damaged file was kept as "{kept}".':
@@ -853,24 +850,11 @@ _TRANSLATIONS = {
 
         # ---- settings: Backup tab + restore dialogs ----
         "Backups": "Copias de seguridad",
-        "Backups save copies of ALL your notes (active, archived and trash) in a "
-        "backups folder on this computer. \"Backup Now\" and the auto-backup "
-        "interval each add a new restore point (the 5 most recent are kept); the "
-        "daily auto-backup keeps the latest one fresh. \"Restore from Backup…\" "
-        "lets you pick which one to go back to (this overwrites your current notes).":
-            "Las copias de seguridad guardan copias de TODAS tus notas (activas, archivadas y "
-            "en la papelera) en una carpeta de copias de seguridad en este ordenador. «Hacer "
-            "copia ahora» y el intervalo de copia automática añaden cada uno un nuevo punto de "
-            "restauración (se conservan las 5 más recientes); la copia automática diaria mantiene "
-            "actualizada la más reciente. «Restaurar desde copia de seguridad…» te permite elegir "
-            "a cuál volver (esto sobrescribe tus notas actuales).",
+        'Backups save copies of ALL your notes (active, archived and trash) in a backups folder on this computer. "Backup Now", the auto-backup interval and the daily auto-backup each add a new restore point; an automatic one is skipped when nothing has changed. The 5 most recent are kept, plus the last one from each of the 5 most recent days. "Restore from Backup…" lets you pick which one to go back to (this overwrites your current notes).': 'Las copias de seguridad guardan copias de TODAS tus notas (activas, archivadas y en la papelera) en una carpeta de copias de seguridad en este ordenador. «Hacer copia ahora», el intervalo de copia automática y la copia automática diaria añaden cada uno un nuevo punto de restauración; una copia automática se omite si no ha cambiado nada. Se conservan las 5 más recientes y, además, la última de cada uno de los 5 días más recientes. «Restaurar desde copia de seguridad…» te permite elegir a cuál volver (esto sobrescribe tus notas actuales).',
         "Restore from Backup…": "Restaurar desde copia de seguridad…",
         "Restore your notes from an earlier backup": "Restaura tus notas desde una copia de seguridad anterior",
-        "The 5 most recent backups. Restoring overwrites your current "
-        "notes and cannot be undone — press \"Backup Now\" first if you "
-        "want to keep them.":
-            "Las 5 copias de seguridad más recientes. Restaurar sobrescribe tus notas actuales y "
-            "no se puede deshacer — pulsa «Hacer copia ahora» primero si quieres conservarlas.",
+        'The 5 most recent backups, plus the last one from each of the 5 most recent days. Restoring overwrites your current notes and cannot be undone — press "Backup Now" first if you want to keep them.':
+            'Las 5 copias de seguridad más recientes y, además, la última de cada uno de los 5 días más recientes. Restaurar sobrescribe tus notas actuales y no se puede deshacer — pulsa «Hacer copia ahora» primero si quieres conservarlas.',
         "No backups yet.": "Todavía no hay copias de seguridad.",
         "(latest)": "(más reciente)",
         "Restore selected": "Restaurar seleccionada",
@@ -1114,6 +1098,12 @@ _TRANSLATIONS = {
         'Restore from Backup': 'Restaurer depuis une sauvegarde',
         'Notes recovery': 'Récupération des notes',
         'Some data files could not be read.': "Certains fichiers de données n'ont pas pu être lus.",
+        'Saving failed': "Échec de l'enregistrement",
+        'Your changes could not be saved to "{name}".': "Vos modifications n'ont pas pu être enregistrées dans « {name} ».",
+        'Check that the disk is not full and that the folder can be written to. Sticky Notes keeps trying; until it succeeds, your latest changes exist only in the open notes, so do not quit the app.': "Vérifiez que le disque n'est pas plein et que le dossier est accessible en écriture. Sticky Notes continue d'essayer ; tant que cela n'aboutit pas, vos dernières modifications n'existent que dans les notes ouvertes, alors ne quittez pas l'application.",
+        'Backup failed': 'Échec de la sauvegarde',
+        'A backup could not be created in the "{name}" folder.': 'Impossible de créer une sauvegarde dans le dossier « {name} ».',
+        'Your notes themselves are saved, but this restore point is missing. Check that the disk is not full and that the folder can be written to.': "Vos notes elles-mêmes sont enregistrées, mais ce point de restauration manque. Vérifiez que le disque n'est pas plein et que le dossier est accessible en écriture.",
         '"{name}" could not be read and no valid backup was found.': "« {name} » n'a pas pu être lu et aucune sauvegarde valide n'a été trouvée.",
         'The damaged file was kept as "{kept}".': 'Le fichier endommagé a été conservé sous le nom « {kept} ».',
         'The damaged file was kept as "{kept}" so no data was overwritten.': "Le fichier endommagé a été conservé sous le nom « {kept} » afin qu'aucune donnée ne soit écrasée.",
@@ -1180,10 +1170,11 @@ _TRANSLATIONS = {
         'Scroll the tray icon to bring notes to front': "Défiler sur l'icône de la zone de notification pour amener les notes au premier plan",
         'Scroll up on the tray icon to raise your visible notes above other windows. Pinned notes are unaffected.': "Défilez vers le haut sur l'icône de la zone de notification pour faire passer vos notes visibles au-dessus des autres fenêtres. Les notes épinglées ne sont pas affectées.",
         'Backups': 'Sauvegardes',
-        'Backups save copies of ALL your notes (active, archived and trash) in a backups folder on this computer. "Backup Now" and the auto-backup interval each add a new restore point (the 5 most recent are kept); the daily auto-backup keeps the latest one fresh. "Restore from Backup…" lets you pick which one to go back to (this overwrites your current notes).': "Les sauvegardes enregistrent des copies de TOUTES vos notes (actives, archivées et corbeille) dans un dossier de sauvegardes sur cet ordinateur. « Sauvegarder maintenant » et l'intervalle de sauvegarde automatique ajoutent chacun un nouveau point de restauration (les 5 plus récents sont conservés) ; la sauvegarde automatique quotidienne maintient le plus récent à jour. « Restaurer depuis une sauvegarde… » vous permet de choisir celle vers laquelle revenir (cela écrase vos notes actuelles).",
+        'Backups save copies of ALL your notes (active, archived and trash) in a backups folder on this computer. "Backup Now", the auto-backup interval and the daily auto-backup each add a new restore point; an automatic one is skipped when nothing has changed. The 5 most recent are kept, plus the last one from each of the 5 most recent days. "Restore from Backup…" lets you pick which one to go back to (this overwrites your current notes).': "Les sauvegardes enregistrent des copies de TOUTES vos notes (actives, archivées et corbeille) dans un dossier de sauvegardes sur cet ordinateur. « Sauvegarder maintenant », l'intervalle de sauvegarde automatique et la sauvegarde automatique quotidienne ajoutent chacun un nouveau point de restauration ; une sauvegarde automatique est ignorée si rien n'a changé. Sont conservés les 5 plus récents, ainsi que le dernier de chacun des 5 derniers jours. « Restaurer depuis une sauvegarde… » vous permet de choisir celle vers laquelle revenir (cela écrase vos notes actuelles).",
         'Restore from Backup…': 'Restaurer depuis une sauvegarde…',
         'Restore your notes from an earlier backup': "Restaurez vos notes à partir d'une sauvegarde antérieure",
-        'The 5 most recent backups. Restoring overwrites your current notes and cannot be undone — press "Backup Now" first if you want to keep them.': "Les 5 sauvegardes les plus récentes. La restauration écrase vos notes actuelles et ne peut pas être annulée — appuyez d'abord sur « Sauvegarder maintenant » si vous souhaitez les conserver.",
+        'The 5 most recent backups, plus the last one from each of the 5 most recent days. Restoring overwrites your current notes and cannot be undone — press "Backup Now" first if you want to keep them.':
+            "Les 5 sauvegardes les plus récentes, ainsi que la dernière de chacun des 5 derniers jours. La restauration écrase vos notes actuelles et ne peut pas être annulée — appuyez d'abord sur « Sauvegarder maintenant » si vous souhaitez les conserver.",
         'No backups yet.': "Aucune sauvegarde pour l'instant.",
         '(latest)': '(la plus récente)',
         'Restore selected': 'Restaurer la sélection',
@@ -1447,6 +1438,12 @@ _TRANSLATIONS = {
         "Restore from Backup": "Vrati iz kopije",
         "Notes recovery": "Oporavak bilješki",
         "Some data files could not be read.": "Neke datoteke s podacima nije bilo moguće pročitati.",
+        'Saving failed': 'Spremanje nije uspjelo',
+        'Your changes could not be saved to "{name}".': 'Vaše izmjene nije bilo moguće spremiti u „{name}”.',
+        'Check that the disk is not full and that the folder can be written to. Sticky Notes keeps trying; until it succeeds, your latest changes exist only in the open notes, so do not quit the app.': 'Provjerite da disk nije pun i da se u mapu može pisati. Sticky Notes nastavlja pokušavati; dok ne uspije, vaše zadnje izmjene postoje samo u otvorenim bilješkama, zato ne zatvarajte aplikaciju.',
+        'Backup failed': 'Sigurnosna kopija nije uspjela',
+        'A backup could not be created in the "{name}" folder.': 'Sigurnosna kopija nije se mogla napraviti u mapi „{name}”.',
+        'Your notes themselves are saved, but this restore point is missing. Check that the disk is not full and that the folder can be written to.': 'Same bilješke su spremljene, ali ova točka vraćanja nedostaje. Provjeri da disk nije pun i da se u mapu može pisati.',
         '"{name}" could not be read and no valid backup was found.':
             "„{name}” nije bilo moguće pročitati i nije nađena valjana sigurnosna kopija.",
         'The damaged file was kept as "{kept}".':
@@ -1552,22 +1549,11 @@ _TRANSLATIONS = {
 
         # ---- settings: Backup tab + restore dialogs ----
         "Backups": "Sigurnosne kopije",
-        "Backups save copies of ALL your notes (active, archived and trash) in a "
-        "backups folder on this computer. \"Backup Now\" and the auto-backup "
-        "interval each add a new restore point (the 5 most recent are kept); the "
-        "daily auto-backup keeps the latest one fresh. \"Restore from Backup…\" "
-        "lets you pick which one to go back to (this overwrites your current notes).":
-            "Sigurnosne kopije spremaju kopije SVIH bilješki (aktivne, arhivirane i "
-            "smeće) u backups mapu na ovom računalu. „Napravi kopiju sada” i interval "
-            "automatske kopije svaki dodaju novu točku vraćanja (čuva se 5 najnovijih); "
-            "dnevna automatska kopija drži najnoviju svježom. „Vrati iz sigurnosne "
-            "kopije…” omogućuje odabir na koju se vratiti (ovo prepisuje trenutne bilješke).",
+        'Backups save copies of ALL your notes (active, archived and trash) in a backups folder on this computer. "Backup Now", the auto-backup interval and the daily auto-backup each add a new restore point; an automatic one is skipped when nothing has changed. The 5 most recent are kept, plus the last one from each of the 5 most recent days. "Restore from Backup…" lets you pick which one to go back to (this overwrites your current notes).': 'Sigurnosne kopije spremaju kopije SVIH bilješki (aktivne, arhivirane i smeće) u backups mapu na ovom računalu. „Napravi kopiju sada”, interval automatske kopije i dnevna automatska kopija svaki dodaju novu točku vraćanja; automatska se preskače ako se ništa nije promijenilo. Čuva se 5 najnovijih i uz njih zadnja iz svakog od 5 najnovijih dana. „Vrati iz sigurnosne kopije…” omogućuje odabir na koju se vratiti (ovo prepisuje trenutne bilješke).',
         "Restore from Backup…": "Vrati iz sigurnosne kopije…",
         "Restore your notes from an earlier backup": "Vrati bilješke iz ranije sigurnosne kopije",
-        "The 5 most recent backups. Restoring overwrites your current "
-        "notes and cannot be undone — press \"Backup Now\" first if you "
-        "want to keep them.":
-            "5 najnovijih sigurnosnih kopija. Vraćanje prepisuje trenutne bilješke i ne može se poništiti — prvo pritisnite „Napravi kopiju sada” ako ih želite zadržati.",
+        'The 5 most recent backups, plus the last one from each of the 5 most recent days. Restoring overwrites your current notes and cannot be undone — press "Backup Now" first if you want to keep them.':
+            '5 najnovijih sigurnosnih kopija i uz njih zadnja iz svakog od 5 najnovijih dana. Vraćanje prepisuje trenutne bilješke i ne može se poništiti — prvo pritisnite „Napravi kopiju sada” ako ih želite zadržati.',
         "No backups yet.": "Još nema sigurnosnih kopija.",
         "(latest)": "(najnovija)",
         "Restore selected": "Vrati odabrano",
@@ -1809,6 +1795,12 @@ _TRANSLATIONS = {
         'Restore from Backup': 'Восстановить из копии',
         'Notes recovery': 'Восстановление заметок',
         'Some data files could not be read.': 'Некоторые файлы данных не удалось прочитать.',
+        'Saving failed': 'Не удалось сохранить',
+        'Your changes could not be saved to "{name}".': 'Не удалось сохранить ваши изменения в «{name}».',
+        'Check that the disk is not full and that the folder can be written to. Sticky Notes keeps trying; until it succeeds, your latest changes exist only in the open notes, so do not quit the app.': 'Проверьте, не заполнен ли диск и можно ли записывать в папку. Sticky Notes продолжает попытки; пока они не удадутся, последние изменения есть только в открытых заметках, поэтому не закрывайте приложение.',
+        'Backup failed': 'Не удалось создать резервную копию',
+        'A backup could not be created in the "{name}" folder.': 'Не удалось создать резервную копию в папке «{name}».',
+        'Your notes themselves are saved, but this restore point is missing. Check that the disk is not full and that the folder can be written to.': 'Сами заметки сохранены, но этой точки восстановления нет. Проверьте, что диск не заполнен и в папку можно записывать.',
         '"{name}" could not be read and no valid backup was found.': '«{name}» не удалось прочитать, и подходящая резервная копия не найдена.',
         'The damaged file was kept as "{kept}".': 'Повреждённый файл сохранён как «{kept}».',
         'The damaged file was kept as "{kept}" so no data was overwritten.': 'Повреждённый файл сохранён как «{kept}», поэтому данные не были перезаписаны.',
@@ -1875,10 +1867,11 @@ _TRANSLATIONS = {
         'Scroll the tray icon to bring notes to front': 'Прокрутка на значке в трее выводит заметки на передний план',
         'Scroll up on the tray icon to raise your visible notes above other windows. Pinned notes are unaffected.': 'Прокрутите вверх на значке в трее, чтобы поднять видимые заметки над другими окнами. Закреплённые заметки не затрагиваются.',
         'Backups': 'Резервные копии',
-        'Backups save copies of ALL your notes (active, archived and trash) in a backups folder on this computer. "Backup Now" and the auto-backup interval each add a new restore point (the 5 most recent are kept); the daily auto-backup keeps the latest one fresh. "Restore from Backup…" lets you pick which one to go back to (this overwrites your current notes).': 'Резервные копии сохраняют копии ВСЕХ ваших заметок (активные, архивные и корзина) в папке backups на этом компьютере. «Создать копию сейчас» и интервал автосохранения каждый раз добавляют новую точку восстановления (хранятся 5 последних); ежедневное автосохранение поддерживает актуальность последней копии. «Восстановить из копии…» позволяет выбрать, к какой точке вернуться (это перезапишет текущие заметки).',
+        'Backups save copies of ALL your notes (active, archived and trash) in a backups folder on this computer. "Backup Now", the auto-backup interval and the daily auto-backup each add a new restore point; an automatic one is skipped when nothing has changed. The 5 most recent are kept, plus the last one from each of the 5 most recent days. "Restore from Backup…" lets you pick which one to go back to (this overwrites your current notes).': 'Резервные копии сохраняют копии ВСЕХ ваших заметок (активные, архивные и корзина) в папке backups на этом компьютере. «Создать копию сейчас», интервал автосохранения и ежедневное автосохранение каждый раз добавляют новую точку восстановления; автоматическая копия пропускается, если ничего не изменилось. Хранятся 5 последних, а также последняя за каждый из 5 последних дней. «Восстановить из копии…» позволяет выбрать, к какой точке вернуться (это перезапишет текущие заметки).',
         'Restore from Backup…': 'Восстановить из копии…',
         'Restore your notes from an earlier backup': 'Восстановить заметки из более ранней резервной копии',
-        'The 5 most recent backups. Restoring overwrites your current notes and cannot be undone — press "Backup Now" first if you want to keep them.': '5 последних резервных копий. Восстановление перезаписывает текущие заметки и не может быть отменено — сначала нажмите «Создать копию сейчас», если хотите их сохранить.',
+        'The 5 most recent backups, plus the last one from each of the 5 most recent days. Restoring overwrites your current notes and cannot be undone — press "Backup Now" first if you want to keep them.':
+            '5 последних резервных копий, а также последняя за каждый из 5 последних дней. Восстановление перезаписывает текущие заметки и не может быть отменено — сначала нажмите «Создать копию сейчас», если хотите их сохранить.',
         'No backups yet.': 'Резервных копий ещё нет.',
         '(latest)': '(последняя)',
         'Restore selected': 'Восстановить выбранное',
@@ -2107,6 +2100,12 @@ _TRANSLATIONS = {
         'Restore from Backup': '从备份恢复',
         'Notes recovery': '便签恢复',
         'Some data files could not be read.': '部分数据文件无法读取。',
+        'Saving failed': '保存失败',
+        'Your changes could not be saved to "{name}".': '无法将你的更改保存到“{name}”。',
+        'Check that the disk is not full and that the folder can be written to. Sticky Notes keeps trying; until it succeeds, your latest changes exist only in the open notes, so do not quit the app.': '请检查磁盘是否已满，以及该文件夹是否可写。Sticky Notes 会继续尝试；在成功之前，你最近的更改只存在于打开的便签中，所以请不要退出应用。',
+        'Backup failed': '备份失败',
+        'A backup could not be created in the "{name}" folder.': '无法在“{name}”文件夹中创建备份。',
+        'Your notes themselves are saved, but this restore point is missing. Check that the disk is not full and that the folder can be written to.': '便签本身已保存，但缺少这个还原点。请检查磁盘是否已满，以及该文件夹是否可写入。',
         '"{name}" could not be read and no valid backup was found.': '“{name}” 无法读取，且未找到有效备份。',
         'The damaged file was kept as "{kept}".': '损坏的文件已保留为 “{kept}”。',
         'The damaged file was kept as "{kept}" so no data was overwritten.': '损坏的文件已保留为 “{kept}”，因此没有数据被覆盖。',
@@ -2173,10 +2172,11 @@ _TRANSLATIONS = {
         'Scroll the tray icon to bring notes to front': '在托盘图标上滚动以将便签置于最前',
         'Scroll up on the tray icon to raise your visible notes above other windows. Pinned notes are unaffected.': '在托盘图标上向上滚动，可将可见便签提升到其他窗口之上。置顶便签不受影响。',
         'Backups': '备份',
-        'Backups save copies of ALL your notes (active, archived and trash) in a backups folder on this computer. "Backup Now" and the auto-backup interval each add a new restore point (the 5 most recent are kept); the daily auto-backup keeps the latest one fresh. "Restore from Backup…" lets you pick which one to go back to (this overwrites your current notes).': '备份会将你所有便签（活动、归档和回收站）的副本保存在本机的 backups 文件夹中。“立即备份”和自动备份间隔每次都会新增一个还原点（保留最近 5 个）；每日自动备份会持续更新最新的一份。“从备份恢复…”可让你选择要还原到哪一个（这会覆盖当前便签）。',
+        'Backups save copies of ALL your notes (active, archived and trash) in a backups folder on this computer. "Backup Now", the auto-backup interval and the daily auto-backup each add a new restore point; an automatic one is skipped when nothing has changed. The 5 most recent are kept, plus the last one from each of the 5 most recent days. "Restore from Backup…" lets you pick which one to go back to (this overwrites your current notes).': '备份会将你所有便签（活动、归档和回收站）的副本保存在本机的 backups 文件夹中。“立即备份”、自动备份间隔和每日自动备份每次都会新增一个还原点；如果没有任何更改，自动备份会被跳过。保留最近 5 个，另外保留最近 5 天中每天的最后一个。“从备份恢复…”可让你选择要还原到哪一个（这会覆盖当前便签）。',
         'Restore from Backup…': '从备份恢复…',
         'Restore your notes from an earlier backup': '从较早的备份恢复便签',
-        'The 5 most recent backups. Restoring overwrites your current notes and cannot be undone — press "Backup Now" first if you want to keep them.': '最近的 5 个备份。恢复会覆盖当前便签且无法撤销——如果想保留当前便签，请先点击“立即备份”。',
+        'The 5 most recent backups, plus the last one from each of the 5 most recent days. Restoring overwrites your current notes and cannot be undone — press "Backup Now" first if you want to keep them.':
+            '最近的 5 个备份，以及最近 5 天中每天的最后一个备份。恢复会覆盖当前便签且无法撤销——如果想保留当前便签，请先点击“立即备份”。',
         'No backups yet.': '尚无备份。',
         '(latest)': '(最新)',
         'Restore selected': '恢复所选',
@@ -2440,6 +2440,12 @@ _TRANSLATIONS = {
         "Restore from Backup": "Restaurar de uma cópia",
         "Notes recovery": "Recuperação de notas",
         "Some data files could not be read.": "Alguns arquivos de dados não puderam ser lidos.",
+        'Saving failed': 'Falha ao salvar',
+        'Your changes could not be saved to "{name}".': 'Não foi possível salvar suas alterações em "{name}".',
+        'Check that the disk is not full and that the folder can be written to. Sticky Notes keeps trying; until it succeeds, your latest changes exist only in the open notes, so do not quit the app.': 'Verifique se o disco não está cheio e se a pasta permite gravação. O Sticky Notes continua tentando; até conseguir, suas últimas alterações existem apenas nas notas abertas, então não feche o aplicativo.',
+        'Backup failed': 'Falha na cópia de segurança',
+        'A backup could not be created in the "{name}" folder.': 'Não foi possível criar uma cópia de segurança na pasta "{name}".',
+        'Your notes themselves are saved, but this restore point is missing. Check that the disk is not full and that the folder can be written to.': 'Suas notas em si estão salvas, mas este ponto de restauração está faltando. Verifique se o disco não está cheio e se é possível gravar na pasta.',
         '"{name}" could not be read and no valid backup was found.':
             '"{name}" não pôde ser lida e nenhuma cópia de segurança válida foi encontrada.',
         'The damaged file was kept as "{kept}".': 'O arquivo danificado foi mantido como "{kept}".',
@@ -2540,13 +2546,12 @@ _TRANSLATIONS = {
 
         # ---- settings: Backup tab + restore dialogs ----
         "Backups": "Cópias de segurança",
-        'Backups save copies of ALL your notes (active, archived and trash) in a backups folder on this computer. "Backup Now" and the auto-backup interval each add a new restore point (the 5 most recent are kept); the daily auto-backup keeps the latest one fresh. "Restore from Backup…" lets you pick which one to go back to (this overwrites your current notes).':
-            'As cópias de segurança salvam cópias de TODAS as suas notas (ativas, arquivadas e na lixeira) em uma pasta backups neste computador. "Fazer cópia agora" e o intervalo de cópia automática adicionam um novo ponto de restauração (as 5 mais recentes são mantidas); a cópia automática diária mantém a mais recente atualizada. "Restaurar de uma cópia…" permite escolher para qual voltar (isso sobrescreve suas notas atuais).',
+        'Backups save copies of ALL your notes (active, archived and trash) in a backups folder on this computer. "Backup Now", the auto-backup interval and the daily auto-backup each add a new restore point; an automatic one is skipped when nothing has changed. The 5 most recent are kept, plus the last one from each of the 5 most recent days. "Restore from Backup…" lets you pick which one to go back to (this overwrites your current notes).': 'As cópias de segurança salvam cópias de TODAS as suas notas (ativas, arquivadas e na lixeira) em uma pasta backups neste computador. "Fazer cópia agora", o intervalo de cópia automática e a cópia automática diária adicionam um novo ponto de restauração; uma cópia automática é ignorada quando nada mudou. São mantidas as 5 mais recentes e, além delas, a última de cada um dos 5 dias mais recentes. "Restaurar de uma cópia…" permite escolher para qual voltar (isso sobrescreve suas notas atuais).',
         "Restore from Backup…": "Restaurar de uma cópia…",
         "Restore your notes from an earlier backup":
             "Restaure suas notas a partir de uma cópia anterior",
-        'The 5 most recent backups. Restoring overwrites your current notes and cannot be undone — press "Backup Now" first if you want to keep them.':
-            'As 5 cópias de segurança mais recentes. Restaurar sobrescreve suas notas atuais e não pode ser desfeito — pressione "Fazer cópia agora" primeiro se quiser mantê-las.',
+        'The 5 most recent backups, plus the last one from each of the 5 most recent days. Restoring overwrites your current notes and cannot be undone — press "Backup Now" first if you want to keep them.':
+            'As 5 cópias de segurança mais recentes e, além delas, a última de cada um dos 5 dias mais recentes. Restaurar sobrescreve suas notas atuais e não pode ser desfeito — pressione "Fazer cópia agora" primeiro se quiser mantê-las.',
         "No backups yet.": "Ainda não há cópias de segurança.",
         "(latest)": "(mais recente)",
         "Restore selected": "Restaurar selecionada",
@@ -2822,6 +2827,12 @@ _TRANSLATIONS = {
         "Restore from Backup": "Ripristina da copia di sicurezza",
         "Notes recovery": "Recupero note",
         "Some data files could not be read.": "Alcuni file di dati non è stato possibile leggerli.",
+        'Saving failed': 'Salvataggio non riuscito',
+        'Your changes could not be saved to "{name}".': 'Non è stato possibile salvare le modifiche in "{name}".',
+        'Check that the disk is not full and that the folder can be written to. Sticky Notes keeps trying; until it succeeds, your latest changes exist only in the open notes, so do not quit the app.': "Verifica che il disco non sia pieno e che nella cartella si possa scrivere. Sticky Notes continua a riprovare; finché non ci riesce, le ultime modifiche esistono solo nelle note aperte, quindi non chiudere l'app.",
+        'Backup failed': 'Copia di sicurezza non riuscita',
+        'A backup could not be created in the "{name}" folder.': 'Impossibile creare una copia di sicurezza nella cartella «{name}».',
+        'Your notes themselves are saved, but this restore point is missing. Check that the disk is not full and that the folder can be written to.': 'Le note in sé sono salvate, ma manca questo punto di ripristino. Controlla che il disco non sia pieno e che nella cartella si possa scrivere.',
         '"{name}" could not be read and no valid backup was found.':
             '"{name}" non è stato possibile leggerla e non è stata trovata alcuna copia di sicurezza valida.',
         'The damaged file was kept as "{kept}".':
@@ -2934,25 +2945,11 @@ _TRANSLATIONS = {
 
         # ---- settings: Backup tab + restore dialogs ----
         "Backups": "Copie di sicurezza",
-        "Backups save copies of ALL your notes (active, archived and trash) in a "
-        "backups folder on this computer. \"Backup Now\" and the auto-backup "
-        "interval each add a new restore point (the 5 most recent are kept); the "
-        "daily auto-backup keeps the latest one fresh. \"Restore from Backup…\" "
-        "lets you pick which one to go back to (this overwrites your current notes).":
-            "Le copie di sicurezza salvano copie di TUTTE le tue note (attive, archiviate"
-            " e cestino) in una cartella backups su questo computer. «Crea copia ora» e "
-            "l'intervallo della copia automatica aggiungono ciascuno un nuovo punto di "
-            "ripristino (si conservano le 5 più recenti); la copia automatica giornaliera"
-            " mantiene aggiornata quella più recente. «Ripristina da copia di sicurezza…»"
-            " permette di scegliere a quale tornare (questo sovrascrive le note attuali).",
+        'Backups save copies of ALL your notes (active, archived and trash) in a backups folder on this computer. "Backup Now", the auto-backup interval and the daily auto-backup each add a new restore point; an automatic one is skipped when nothing has changed. The 5 most recent are kept, plus the last one from each of the 5 most recent days. "Restore from Backup…" lets you pick which one to go back to (this overwrites your current notes).': "Le copie di sicurezza salvano copie di TUTTE le tue note (attive, archiviate e cestino) in una cartella backups su questo computer. «Crea copia ora», l'intervallo della copia automatica e la copia automatica giornaliera aggiungono ciascuno un nuovo punto di ripristino; una copia automatica viene saltata se non è cambiato nulla. Si conservano le 5 più recenti e, in più, l'ultima di ciascuno dei 5 giorni più recenti. «Ripristina da copia di sicurezza…» permette di scegliere a quale tornare (questo sovrascrive le note attuali).",
         "Restore from Backup…": "Ripristina da copia di sicurezza…",
         "Restore your notes from an earlier backup": "Ripristina le tue note da una copia precedente",
-        "The 5 most recent backups. Restoring overwrites your current "
-        "notes and cannot be undone — press \"Backup Now\" first if you "
-        "want to keep them.":
-            "Le 5 copie di sicurezza più recenti. Il ripristino sovrascrive le note "
-            "attuali e non può essere annullato — premi prima «Crea copia ora» se vuoi "
-            "conservarle.",
+        'The 5 most recent backups, plus the last one from each of the 5 most recent days. Restoring overwrites your current notes and cannot be undone — press "Backup Now" first if you want to keep them.':
+            "Le 5 copie di sicurezza più recenti e, in più, l'ultima di ciascuno dei 5 giorni più recenti. Il ripristino sovrascrive le note attuali e non può essere annullato — premi prima «Crea copia ora» se vuoi conservarle.",
         "No backups yet.": "Ancora nessuna copia di sicurezza.",
         "(latest)": "(più recente)",
         "Restore selected": "Ripristina selezionata",
@@ -3233,6 +3230,12 @@ _TRANSLATIONS = {
         "Restore from Backup": "Przywróć z kopii zapasowej",
         "Notes recovery": "Odzyskiwanie notatek",
         "Some data files could not be read.": "Niektórych plików danych nie udało się odczytać.",
+        'Saving failed': 'Zapisywanie nie powiodło się',
+        'Your changes could not be saved to "{name}".': 'Nie udało się zapisać zmian w "{name}".',
+        'Check that the disk is not full and that the folder can be written to. Sticky Notes keeps trying; until it succeeds, your latest changes exist only in the open notes, so do not quit the app.': 'Sprawdź, czy dysk nie jest pełny i czy do folderu można zapisywać. Sticky Notes próbuje dalej; dopóki się nie uda, ostatnie zmiany istnieją tylko w otwartych notatkach, więc nie zamykaj aplikacji.',
+        'Backup failed': 'Kopia zapasowa nie powiodła się',
+        'A backup could not be created in the "{name}" folder.': 'Nie udało się utworzyć kopii zapasowej w folderze „{name}”.',
+        'Your notes themselves are saved, but this restore point is missing. Check that the disk is not full and that the folder can be written to.': 'Same notatki są zapisane, ale brakuje tego punktu przywracania. Sprawdź, czy dysk nie jest pełny i czy do folderu można zapisywać.',
         '"{name}" could not be read and no valid backup was found.':
             '"{name}" nie udało się odczytać i nie znaleziono prawidłowej kopii zapasowej.',
         'The damaged file was kept as "{kept}".':
@@ -3350,23 +3353,11 @@ _TRANSLATIONS = {
 
         # ---- settings: Backup tab + restore dialogs ----
         "Backups": "Kopie zapasowe",
-        "Backups save copies of ALL your notes (active, archived and trash) in a "
-        "backups folder on this computer. \"Backup Now\" and the auto-backup "
-        "interval each add a new restore point (the 5 most recent are kept); the "
-        "daily auto-backup keeps the latest one fresh. \"Restore from Backup…\" "
-        "lets you pick which one to go back to (this overwrites your current notes).":
-            "Kopie zapasowe zapisują kopie WSZYSTKICH notatek (aktywnych, zarchiwizowanych i w "
-            "koszu) w folderze backups na tym komputerze. „Utwórz kopię teraz” i interwał "
-            "automatycznej kopii dodają nowy punkt przywracania (przechowywanych jest 5 "
-            "najnowszych); codzienna automatyczna kopia utrzymuje najnowszą aktualną. „Przywróć "
-            "z kopii zapasowej…” pozwala wybrać, do której wrócić (to nadpisuje obecne notatki).",
+        'Backups save copies of ALL your notes (active, archived and trash) in a backups folder on this computer. "Backup Now", the auto-backup interval and the daily auto-backup each add a new restore point; an automatic one is skipped when nothing has changed. The 5 most recent are kept, plus the last one from each of the 5 most recent days. "Restore from Backup…" lets you pick which one to go back to (this overwrites your current notes).': 'Kopie zapasowe zapisują kopie WSZYSTKICH notatek (aktywnych, zarchiwizowanych i w koszu) w folderze backups na tym komputerze. „Utwórz kopię teraz”, interwał automatycznej kopii i codzienna automatyczna kopia dodają nowy punkt przywracania; automatyczna kopia jest pomijana, gdy nic się nie zmieniło. Przechowywanych jest 5 najnowszych, a oprócz nich ostatnia z każdego z 5 ostatnich dni. „Przywróć z kopii zapasowej…” pozwala wybrać, do której wrócić (to nadpisuje obecne notatki).',
         "Restore from Backup…": "Przywróć z kopii zapasowej…",
         "Restore your notes from an earlier backup": "Przywróć notatki z wcześniejszej kopii zapasowej",
-        "The 5 most recent backups. Restoring overwrites your current "
-        "notes and cannot be undone — press \"Backup Now\" first if you "
-        "want to keep them.":
-            "5 najnowszych kopii zapasowych. Przywracanie nadpisuje obecne notatki i "
-            "nie można tego cofnąć — najpierw naciśnij „Utwórz kopię teraz”, jeśli chcesz je zachować.",
+        'The 5 most recent backups, plus the last one from each of the 5 most recent days. Restoring overwrites your current notes and cannot be undone — press "Backup Now" first if you want to keep them.':
+            '5 najnowszych kopii zapasowych, a oprócz nich ostatnia z każdego z 5 ostatnich dni. Przywracanie nadpisuje obecne notatki i nie można tego cofnąć — najpierw naciśnij „Utwórz kopię teraz”, jeśli chcesz je zachować.',
         "No backups yet.": "Jeszcze brak kopii zapasowych.",
         "(latest)": "(najnowsza)",
         "Restore selected": "Przywróć wybraną",
@@ -3647,6 +3638,12 @@ _TRANSLATIONS = {
         "Restore from Backup": "バックアップから復元",
         "Notes recovery": "メモの復旧",
         "Some data files could not be read.": "一部のデータファイルを読み込めませんでした。",
+        'Saving failed': '保存に失敗しました',
+        'Your changes could not be saved to "{name}".': '変更を「{name}」に保存できませんでした。',
+        'Check that the disk is not full and that the folder can be written to. Sticky Notes keeps trying; until it succeeds, your latest changes exist only in the open notes, so do not quit the app.': 'ディスクがいっぱいでないか、フォルダーに書き込めるかを確認してください。Sticky Notes は再試行を続けます。成功するまで、最新の変更は開いているメモの中にしかないため、アプリを終了しないでください。',
+        'Backup failed': 'バックアップに失敗しました',
+        'A backup could not be created in the "{name}" folder.': '「{name}」フォルダーにバックアップを作成できませんでした。',
+        'Your notes themselves are saved, but this restore point is missing. Check that the disk is not full and that the folder can be written to.': 'メモ自体は保存されていますが、この復元ポイントがありません。ディスクがいっぱいでないか、フォルダーに書き込めるかを確認してください。',
         '"{name}" could not be read and no valid backup was found.':
             '「{name}」を読み込めず、有効なバックアップも見つかりませんでした。',
         'The damaged file was kept as "{kept}".':
@@ -3769,23 +3766,11 @@ _TRANSLATIONS = {
 
         # ---- settings: Backup tab + restore dialogs ----
         "Backups": "バックアップ",
-        "Backups save copies of ALL your notes (active, archived and trash) in a "
-        "backups folder on this computer. \"Backup Now\" and the auto-backup "
-        "interval each add a new restore point (the 5 most recent are kept); the "
-        "daily auto-backup keeps the latest one fresh. \"Restore from Backup…\" "
-        "lets you pick which one to go back to (this overwrites your current notes).":
-            "バックアップは、すべてのメモ（アクティブ、アーカイブ、ゴミ箱）のコピーを、"
-            "このコンピューター上の backups フォルダーに保存します。「今すぐバックアップ」と"
-            "自動バックアップの間隔は、それぞれ新しい復元ポイントを追加します"
-            "（直近5件が保持されます）。毎日の自動バックアップは最新の状態を保ちます。"
-            "「バックアップから復元…」では戻す先を選べます（現在のメモは上書きされます）。",
+        'Backups save copies of ALL your notes (active, archived and trash) in a backups folder on this computer. "Backup Now", the auto-backup interval and the daily auto-backup each add a new restore point; an automatic one is skipped when nothing has changed. The 5 most recent are kept, plus the last one from each of the 5 most recent days. "Restore from Backup…" lets you pick which one to go back to (this overwrites your current notes).': 'バックアップは、すべてのメモ（アクティブ、アーカイブ、ゴミ箱）のコピーを、このコンピューター上の backups フォルダーに保存します。「今すぐバックアップ」、自動バックアップの間隔、毎日の自動バックアップは、それぞれ新しい復元ポイントを追加します（何も変更がない場合、自動バックアップはスキップされます）。直近5件に加えて、直近5日間それぞれの最終バックアップが保持されます。「バックアップから復元…」では戻す先を選べます（現在のメモは上書きされます）。',
         "Restore from Backup…": "バックアップから復元…",
         "Restore your notes from an earlier backup": "以前のバックアップからメモを復元",
-        "The 5 most recent backups. Restoring overwrites your current "
-        "notes and cannot be undone — press \"Backup Now\" first if you "
-        "want to keep them.":
-            "直近5件のバックアップです。復元すると現在のメモが上書きされ、元に戻せません "
-            "— 保持したい場合は先に「今すぐバックアップ」を押してください。",
+        'The 5 most recent backups, plus the last one from each of the 5 most recent days. Restoring overwrites your current notes and cannot be undone — press "Backup Now" first if you want to keep them.':
+            '直近5件のバックアップと、直近5日間それぞれの最終バックアップです。復元すると現在のメモが上書きされ、元に戻せません — 保持したい場合は先に「今すぐバックアップ」を押してください。',
         "No backups yet.": "まだバックアップがありません。",
         "(latest)": "（最新）",
         "Restore selected": "選択項目を復元",

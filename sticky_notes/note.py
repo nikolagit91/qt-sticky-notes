@@ -12,7 +12,7 @@ from PyQt6.QtWidgets import (
     QMenu, QSizeGrip, QFileDialog,
 )
 from PyQt6.QtCore import (
-    Qt, QTimer, QRectF, QSize, QPropertyAnimation, QEasingCurve, QEvent,
+    Qt, QTimer, QRectF, QLineF, QSize, QPropertyAnimation, QEasingCurve, QEvent,
 )
 from PyQt6.QtGui import (
     QIcon, QColor, QPainter, QPen, QBrush, QCursor, QFont,
@@ -763,11 +763,14 @@ class StickyNote(NoteDialogsMixin, QWidget):
         pen = QPen(self._qcolor_grip, 1.5)
         pen.setCapStyle(Qt.PenCapStyle.RoundCap)
         painter.setPen(pen)
-        margin = 7
-        for i in range(3):
-            offset = margin + i * 5
-            painter.drawLine(w - margin, h - offset,
-                             w - offset, h - margin)
+        # The first stroke used to start at offset == margin, i.e. a zero-length
+        # line Qt doesn't draw — only two of the three ever showed (user
+        # 2026-12-04). Offsets 8/12.5/17 from a 5 px margin give three evenly
+        # spaced strokes, all inside the QSizeGrip's 24×17 hit area.
+        margin = 5
+        for offset in (8, 12.5, 17):
+            painter.drawLine(QLineF(w - margin, h - offset,
+                                    w - offset, h - margin))
 
         painter.end()
 

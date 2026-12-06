@@ -7,11 +7,13 @@ change. Dependencies are neutral modules (config/i18n/note/PyQt6); no import
 cycle (note.py does not import app).
 """
 import os
+import re
 import json
 import shutil
 import uuid
 import datetime
 
+from PyQt6.QtCore import Qt
 from PyQt6.QtWidgets import QFileDialog, QMessageBox
 
 from .config import DATA_DIR, DATA_FILE, TRASH_FILE, ARCHIVE_FILE, ACTIVE_LIMIT
@@ -20,11 +22,36 @@ from .note import StickyNote
 
 BACKUP_DIR = os.path.join(DATA_DIR, "backups")
 MAX_BACKUP_GENERATIONS = 5
+# …plus the newest generation of each of this many most recent days, so a
+# frequent auto-backup interval can't push "yesterday" out (review K-122).
+MAX_BACKUP_DAYS = 5
 # One generation = these three files sharing one date-time tag, e.g.
 # notes-2026-07-08_16-30-45.bak
 _BACKUP_MEMBERS = (("notes", DATA_FILE), ("archived", ARCHIVE_FILE), ("closed", TRASH_FILE))
 _PREFIX_FOR_PATH = {DATA_FILE: "notes", ARCHIVE_FILE: "archived", TRASH_FILE: "closed"}
 _BACKUP_TS_FMT = "%Y-%m-%d_%H-%M-%S"
+# Half of a surrogate pair ("half an emoji") — Python keeps it in a str, but
+# UTF-8 cannot encode it.
+_LONE_SURROGATE = re.compile("[\ud800-\udfff]")
+
+
+def _write_json(path, data):
+    """Write `data` as JSON to `path`: every notes/trash/archive save and export.
+
+    - Atomic: `.tmp` + os.replace, so a crash never leaves a cut-off file.
+    - A lone surrogate (half an emoji — pasted broken HTML like `&#55357;`, an
+      imported `\\ud83d`) becomes "\ufffd". It made json.dump fail halfway
+      through, so NO note was saved any more, and a note moved to Trash was
+      lost at quit (review 2026-12 K-124).
+    - Written at the symlink's target: os.replace on the link itself swapped
+      it for a plain file, and a synced copy silently stopped updating (O-47).
+    """
+    path = os.path.realpath(path)
+    text = _LONE_SURROGATE.sub("\ufffd", json.dumps(data, indent=2, ensure_ascii=False))
+    tmp = path + ".tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        f.write(text)
+    os.replace(tmp, path)
 
 
 class StorageMixin:
@@ -35,8 +62,10 @@ class StorageMixin:
             return
         self._global_save_timer.start()
 
-    def _do_save(self):
-        """Actually write notes to disk — called by global save timer."""
+    def _do_save(self, daily_backup=True):
+        """Actually write notes to disk — called by global save timer.
+        `daily_backup=False`: "Backup Now" adds its own generation right after,
+        so the daily one must not add a second, identical one (K-120)."""
         try:
             data, failed = [], []
             for n in self.notes.values():
@@ -62,15 +91,15 @@ class StorageMixin:
                         data.append(previous[nid])
             # Records the loader could not turn into a note go back verbatim:
             # dropping them here deleted them from disk — and, via the daily
-            # refresh below, from the newest backup too (review K-99).
+            # backup below, from the newest backup too (review K-99).
             data.extend(getattr(self, "_unloaded_notes", []))
-            tmp  = DATA_FILE + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(data, f, indent=2, ensure_ascii=False)
-            os.replace(tmp, DATA_FILE)
-            self._maybe_backup()
+            _write_json(DATA_FILE, data)
+            self._write_ok(DATA_FILE)
+            if daily_backup:
+                self._maybe_backup()
         except Exception as e:
             print(f"[save] error: {e}")
+            self._write_failed(DATA_FILE, e)
 
     def _write_export(self, note_dicts, default_name, parent):
         """Shared writer for every export action: pick a path, dump the given
@@ -83,8 +112,7 @@ class StorageMixin:
         if not path:
             return
         try:
-            with open(path, "w", encoding="utf-8") as f:
-                json.dump(note_dicts, f, indent=2, ensure_ascii=False)
+            _write_json(path, note_dicts)
             QMessageBox.information(parent, tr("Export Complete"),
                 tr("Notes exported: {}\nSaved to:\n{}").format(len(note_dicts), path))
         except Exception as e:
@@ -108,6 +136,12 @@ class StorageMixin:
 
     def export_single_note(self, note_data, parent):
         """Export a single note (Manager per-row right-click → Export)."""
+        # A Manager row holds a snapshot from its last refresh, which typing
+        # doesn't trigger — an active note exports its CURRENT content
+        # (review K-126). Archived notes have no live widget; their record is it.
+        live = self.notes.get(note_data.get("id"))
+        if live is not None:
+            note_data = live.get_data()
         nid = str(note_data.get("id", "note"))[:8]
         self._write_export([note_data], f"sticky_note_{nid}.json", parent)
 
@@ -122,7 +156,9 @@ class StorageMixin:
 
         # Load and validate
         try:
-            with open(path, encoding="utf-8") as f:
+            # utf-8-sig: also accepts a file saved WITH a BOM (Windows
+            # Notepad), which used to be refused (review O-49).
+            with open(path, encoding="utf-8-sig") as f:
                 data = json.load(f)
             if not isinstance(data, list):
                 raise ValueError("Expected a JSON array of notes.")
@@ -194,35 +230,48 @@ class StorageMixin:
         QMessageBox.information(parent, tr("Import Complete"),
             tr("Notes imported: {}").format(imported))
 
-    def _force_backup(self):
-        """Create a NEW backup generation now — used by the interval timer and
-        the "Backup Now" button. Saves current state, then snapshots it as a
-        fresh generation (rotating; the oldest drops off past MAX_BACKUP_GENERATIONS)."""
+    def _force_backup(self, automatic=False):
+        """Create a NEW backup generation now — the "Backup Now" button, and
+        (automatic=True) the auto-backup interval timer. Saves current state,
+        then snapshots it as a fresh generation (old ones pruned, see
+        _prune_backups). The automatic one is skipped when nothing changed
+        since the newest generation (K-122); "Backup Now" is an explicit
+        request, so it always adds one and reports every failure (K-123)."""
         try:
-            self._do_save()
+            self._do_save(daily_backup=False)
             self._save_trash_notes()
             self._save_archived_notes()
-            self._new_backup_generation()
+            if not automatic:
+                self._failed_writes.discard(BACKUP_DIR)   # warn even if warned before
+            self._new_backup_generation(skip_if_unchanged=automatic)
         except Exception as e:
             print(f"[backup] error: {e}")
 
+    def _interval_backup(self):
+        """Tick of the "Auto backup every …" timer."""
+        self._force_backup(automatic=True)
+
     def _maybe_backup(self):
-        """Daily auto-backup: refresh the NEWEST generation's contents with the
-        current state, at most once per 24h. Does NOT create a new generation
-        (the interval / "Backup Now" do that) — it just keeps the latest restore
-        point current. Creates the first generation if none exist yet."""
+        """Daily auto-backup: once the newest generation is a day old, ADD a new
+        one (the oldest drops off past MAX_BACKUP_GENERATIONS) — so the last
+        days stay restorable. It used to OVERWRITE the newest generation
+        instead: with the default settings there was only ever one, a "Backup
+        Now" made before restoring was replaced a day later, and an accidental
+        deletion noticed the next day could no longer be undone (review
+        2026-12 K-119, user decision 2026-12-05). Skipped when nothing changed
+        since that generation: identical copies only pushed real history out
+        (K-122)."""
         gens = self.list_backups()
         if gens:
             age = datetime.datetime.now().timestamp() - gens[0]["mtime"]
             if age < 86400:
                 return
-        self._refresh_newest_backup()
+        self._new_backup_generation(skip_if_unchanged=True)
 
     # ── Backup generations (folder: BACKUP_DIR) ────────────────────────────────
     def list_backups(self):
-        """Backup generations, newest first (by file mtime, so the daily refresh
-        of the newest keeps it on top). Each: {tag, when (datetime), mtime,
-        label, files: {prefix: path}}."""
+        """Backup generations, newest first (by file mtime). Each: {tag, when
+        (datetime), mtime, label, files: {prefix: path}}."""
         try:
             names = os.listdir(BACKUP_DIR)
         except OSError:
@@ -256,8 +305,9 @@ class StorageMixin:
         three members (notes + archived + closed) and a restore is a complete
         point-in-time.
 
-        Written via `.tmp` + os.replace like every other data file: the daily
-        refresh overwrites the NEWEST generation in place, so a crash mid-copy
+        Written via `.tmp` + os.replace like every other data file: a
+        generation can be rewritten in place (two in the same second; until
+        K-119 the daily backup overwrote the newest one), and a crash mid-copy
         used to leave exactly the most useful backup damaged (review K-98)."""
         tmp = dst + ".tmp"
         try:
@@ -274,47 +324,89 @@ class StorageMixin:
                 pass
             raise
 
-    def _new_backup_generation(self, tag=None):
+    def _new_backup_generation(self, tag=None, skip_if_unchanged=False):
         """Snapshot all three data files into BACKUP_DIR under a fresh date-time
-        tag (empty list for any that doesn't exist yet), then keep only the
-        newest MAX_BACKUP_GENERATIONS. `tag` is injectable for tests."""
+        tag (empty list for any that doesn't exist yet), then prune old
+        generations. `tag` is injectable for tests. `skip_if_unchanged`: add
+        nothing when the data equals the newest generation (K-122).
+
+        A failure used to be only a line on stderr — a failed "Backup Now"
+        looked like a success right before a restore overwrote the notes —
+        and left half a generation that was offered for restore (K-123).
+        Now the partial generation is removed and the user is warned."""
         try:
             os.makedirs(BACKUP_DIR, exist_ok=True)
+            if skip_if_unchanged and self._same_as_newest_backup():
+                return None
             if tag is None:
                 tag = datetime.datetime.now().strftime(_BACKUP_TS_FMT)
-            for prefix, src in _BACKUP_MEMBERS:
-                self._write_backup_member(src, os.path.join(BACKUP_DIR, f"{prefix}-{tag}.bak"))
+            created = []
+            try:
+                for prefix, src in _BACKUP_MEMBERS:
+                    dst = os.path.join(BACKUP_DIR, f"{prefix}-{tag}.bak")
+                    if not os.path.exists(dst):
+                        created.append(dst)
+                    self._write_backup_member(src, dst)
+            except Exception:
+                # Remove only what THIS call created: an existing generation
+                # with the same tag (two in one second) stays intact (K-98).
+                for dst in created:
+                    try:
+                        os.remove(dst)
+                    except OSError:
+                        pass
+                raise
             self._prune_backups()
+            self._write_ok(BACKUP_DIR)
             return tag
         except Exception as e:
             print(f"[backup] new generation error: {e}")
+            self._backup_failed(e)
             return None
 
+    def _same_as_newest_backup(self):
+        """True if every data file is byte-identical to its member in the
+        newest generation (a missing data file counts as "[]", as written)."""
+        gens = self.list_backups()
+        if not gens:
+            return False
+        for prefix, src in _BACKUP_MEMBERS:
+            member = gens[0]["files"].get(prefix)
+            if member is None:
+                return False
+            try:
+                live = b"[]"
+                if os.path.exists(src):
+                    with open(src, "rb") as f:
+                        live = f.read()
+                with open(member, "rb") as f:
+                    if f.read() != live:
+                        return False
+            except OSError:
+                return False
+        return True
+
     def _prune_backups(self):
-        for old in self.list_backups()[MAX_BACKUP_GENERATIONS:]:
+        """Keep the MAX_BACKUP_GENERATIONS newest generations AND the newest
+        generation of each of the MAX_BACKUP_DAYS most recent days. With one
+        shared ring of 5, an auto-backup interval of 15 min pushed every
+        earlier day out within 75 min (review K-122)."""
+        gens = self.list_backups()
+        keep = {g["tag"] for g in gens[:MAX_BACKUP_GENERATIONS]}
+        days = set()
+        for g in gens:                       # newest first
+            day = g["when"].date()
+            if day not in days and len(days) < MAX_BACKUP_DAYS:
+                days.add(day)
+                keep.add(g["tag"])
+        for old in gens:
+            if old["tag"] in keep:
+                continue
             for p in old["files"].values():
                 try:
                     os.remove(p)
                 except OSError:
                     pass
-
-    def _refresh_newest_backup(self):
-        """Overwrite the newest generation's files with the current state
-        (keeping their names, so it stays newest). Creates the first generation
-        if none exist yet."""
-        gens = self.list_backups()
-        if not gens:
-            self._new_backup_generation()
-            return
-        newest = gens[0]
-        try:
-            os.makedirs(BACKUP_DIR, exist_ok=True)
-            for prefix, src in _BACKUP_MEMBERS:
-                dst = newest["files"].get(prefix) or os.path.join(
-                    BACKUP_DIR, f"{prefix}-{newest['tag']}.bak")
-                self._write_backup_member(src, dst)
-        except Exception as e:
-            print(f"[backup] refresh error: {e}")
 
     def _migrate_old_bak(self):
         """One-time: fold the legacy ``<file>.bak`` copies (older versions kept
@@ -361,7 +453,7 @@ class StorageMixin:
         # the user was told the chosen one was restored (review K-98).
         for prefix, raw in payload.items():
             try:
-                ok = isinstance(json.loads(raw.decode("utf-8")), list)
+                ok = isinstance(json.loads(raw.decode("utf-8-sig")), list)
             except Exception:
                 ok = False
             if not ok:
@@ -371,6 +463,9 @@ class StorageMixin:
             for prefix, dst in _BACKUP_MEMBERS:
                 if prefix not in payload:
                     continue
+                # At the symlink's target, like _write_json — os.replace on
+                # the link itself turned it into a plain file (review K-125).
+                dst = os.path.realpath(dst)
                 tmp = dst + ".tmp"
                 with open(tmp, "wb") as f:
                     f.write(payload[prefix])
@@ -408,9 +503,11 @@ class StorageMixin:
         self._refresh_manager()
 
     def _try_read_list(self, path):
-        """Return the JSON list at `path`, or None if missing/unreadable/not a list."""
+        """Return the JSON list at `path`, or None if missing/unreadable/not a list.
+        utf-8-sig: a hand-edited file saved with a BOM was treated as corrupt —
+        set aside and replaced from a backup (review O-49)."""
         try:
-            with open(path, encoding="utf-8") as f:
+            with open(path, encoding="utf-8-sig") as f:
                 data = json.load(f)
             return data if isinstance(data, list) else None
         except Exception:
@@ -433,9 +530,12 @@ class StorageMixin:
         print(f"[load {label}] unreadable — attempting backup recovery")
         name = os.path.basename(path)
         ts = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
-        preserved = f"{path}.corrupt-{ts}"
+        # Set aside the real file, not a symlink to it: the link stays and the
+        # next save (_write_json) writes through it again (review K-125).
+        real = os.path.realpath(path)
+        preserved = f"{real}.corrupt-{ts}"
         try:
-            os.replace(path, preserved)
+            os.replace(real, preserved)
             kept = os.path.basename(preserved)
         except Exception as e2:
             print(f"[load {label}] could not set aside corrupt file: {e2}")
@@ -474,25 +574,43 @@ class StorageMixin:
                 continue
             try:
                 note = StickyNote(self, nd.get("id"), nd)
+                # Saved on a monitor that isn't connected now (e.g. a laptop
+                # started without its external screen) → clamp onto the primary
+                # one; a note that is even partly visible is left alone.
+                self._ensure_on_screen(note)
                 self.notes[note.note_id] = note
                 if not note._hidden:      # honour a note the user hid before quitting
                     note.show()
             except Exception as e:
                 print(f"[load] skipping unreadable note: {e}")
                 self._unloaded_notes.append(nd)
+        self._drop_moved_duplicates()
         if self._unloaded_notes:
             self._storage_alerts.append(tr(
                 'Notes in "{name}" that could not be opened: {count}. They were kept in the file unchanged, so nothing was lost.'
             ).format(count=len(self._unloaded_notes), name=os.path.basename(DATA_FILE)))
 
+    def _drop_moved_duplicates(self):
+        """A note moved between Active, Archive and Trash is written to both
+        files at once, in an order where a crash between the two writes leaves
+        it in BOTH (never in neither, review K-121). Resolve such a leftover
+        here: active wins over Archive and Trash, Archive over Trash. Without
+        this, restoring the leftover opened a second window of the same note
+        and only one of the two was ever saved."""
+        active = set(self.notes) | {d.get("id") for d in self._unloaded_notes}
+        archived = {d.get("id") for d in self.archived_notes}
+        active.discard(None); archived.discard(None)
+        self.archived_notes = [d for d in self.archived_notes if d.get("id") not in active]
+        self.trash_notes = [d for d in self.trash_notes
+                            if d.get("id") not in active and d.get("id") not in archived]
+
     def _save_trash_notes(self):
         try:
-            tmp = TRASH_FILE + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(self.trash_notes, f, indent=2, ensure_ascii=False)
-            os.replace(tmp, TRASH_FILE)
+            _write_json(TRASH_FILE, self.trash_notes)
+            self._write_ok(TRASH_FILE)
         except Exception as e:
             print(f"[save trash] error: {e}")
+            self._write_failed(TRASH_FILE, e)
 
     def _load_trash_notes(self):
         data, _ = self._read_json_list(TRASH_FILE, "trash")
@@ -500,16 +618,62 @@ class StorageMixin:
 
     def _save_archived_notes(self):
         try:
-            tmp = ARCHIVE_FILE + ".tmp"
-            with open(tmp, "w", encoding="utf-8") as f:
-                json.dump(self.archived_notes, f, indent=2, ensure_ascii=False)
-            os.replace(tmp, ARCHIVE_FILE)
+            _write_json(ARCHIVE_FILE, self.archived_notes)
+            self._write_ok(ARCHIVE_FILE)
         except Exception as e:
             print(f"[save archive] error: {e}")
+            self._write_failed(ARCHIVE_FILE, e)
 
     def _load_archived_notes(self):
         data, _ = self._read_json_list(ARCHIVE_FILE, "archive")
         self.archived_notes = [d for d in data if isinstance(d, dict)]
+
+    def _write_ok(self, path):
+        self._failed_writes.discard(path)
+
+    def _write_failed(self, path, err):
+        """A data file could not be written (disk full, folder not writable…).
+        This used to be only a line on stderr, and every change after it was
+        lost at quit without a word (review 2026-12 K-118). Warn ONCE per file
+        while it keeps failing — the save timer retries every second — and
+        again only if it fails anew after a successful write. Non-modal, so the
+        retries keep running; the previous file on disk stays intact (.tmp +
+        os.replace)."""
+        self._warn_once(path, tr("Saving failed"),
+            tr('Your changes could not be saved to "{name}".').format(
+                name=os.path.basename(path)),
+            tr("Check that the disk is not full and that the folder can be written to. "
+               "Sticky Notes keeps trying; until it succeeds, your latest changes exist "
+               "only in the open notes, so do not quit the app.") + f"\n\n{err}")
+
+    def _backup_failed(self, err):
+        """A backup generation could not be written (K-123) — same once-only
+        rule as _write_failed, keyed on the backup folder."""
+        self._warn_once(BACKUP_DIR, tr("Backup failed"),
+            tr('A backup could not be created in the "{name}" folder.').format(
+                name=os.path.basename(BACKUP_DIR)),
+            tr("Your notes themselves are saved, but this restore point is missing. "
+               "Check that the disk is not full and that the folder can be written to.")
+            + f"\n\n{err}")
+
+    def _warn_once(self, key, title, text, info):
+        """Non-modal warning shown once per `key` until _write_ok(key)."""
+        if key in self._failed_writes:
+            return
+        self._failed_writes.add(key)
+        msg = QMessageBox()
+        msg.setIcon(QMessageBox.Icon.Warning)
+        msg.setWindowTitle(title)
+        msg.setText(text)
+        msg.setInformativeText(info)
+        msg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        msg.setModal(False)
+        # A parentless box with no Python reference is destroyed as soon as
+        # this returns — keep it until the user closes it.
+        self._save_warnings.append(msg)
+        msg.finished.connect(lambda *_: self._save_warnings.remove(msg)
+                             if msg in self._save_warnings else None)
+        msg.show()
 
     def _report_storage_alerts(self):
         """Show a single warning summarising any corrupt-file recovery from

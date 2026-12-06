@@ -59,7 +59,7 @@ check("every generation has all three members (empty if absent)",
 check("an absent source is backed up as an empty list",
       notes_count(gens[0]["files"]["archived"]) == 0)
 
-# ── Section 2: daily auto REFRESHES the newest (no new gen), only after 24h ────
+# ── Section 2: daily auto ADDS a new generation, only after 24h (K-119) ────────
 shutil.rmtree(st.BACKUP_DIR, ignore_errors=True)
 app._new_backup_generation(tag="d1")                  # snapshot of 2-note state
 set_gen_mtime("d1", time.time())                      # fresh
@@ -71,9 +71,11 @@ write_notes_json()                                    # notes.json = 3 notes (no
 set_gen_mtime("d1", time.time() - 2 * 86400)          # make newest stale
 app._maybe_backup()
 gens = app.list_backups()
-check("daily refresh does NOT add a generation", len(gens) == 1)
-check("daily refresh updates the newest to current state (3 notes)",
+check("daily backup ADDS a generation (never overwrites one)", len(gens) == 2)
+check("the new generation has the current state (3 notes)",
       notes_count(gens[0]["files"]["notes"]) == 3)
+check("the previous one keeps its own state (2 notes)",
+      [g["tag"] for g in gens][1] == "d1" and notes_count(gens[1]["files"]["notes"]) == 2)
 
 # ── Section 3: interval / "Backup Now" (_force_backup) creates a NEW generation ─
 shutil.rmtree(st.BACKUP_DIR, ignore_errors=True)

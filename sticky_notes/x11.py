@@ -108,6 +108,13 @@ def _libx11():
                                         ctypes.POINTER(ctypes.c_int)]
         lib.XSetWMProtocols.argtypes = [ctypes.c_void_p, ctypes.c_ulong,
                                         ctypes.POINTER(ctypes.c_ulong), ctypes.c_int]
+        lib.XGetWindowProperty.restype  = ctypes.c_int
+        lib.XGetWindowProperty.argtypes = [
+            ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_long,
+            ctypes.c_long, ctypes.c_int, ctypes.c_ulong,
+            ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.c_int),
+            ctypes.POINTER(ctypes.c_ulong), ctypes.POINTER(ctypes.c_ulong),
+            ctypes.POINTER(ctypes.c_void_p)]
         _lib = lib
     return _lib
 
@@ -189,6 +196,81 @@ def set_skip_taskbar(win_id: int) -> bool:
         lib.XChangeProperty(dpy, ctypes.c_ulong(win_id), state, _XA_ATOM, 32,
                             _PROP_MODE_REPLACE, ctypes.cast(arr, ctypes.c_void_p),
                             len(atoms))
+        lib.XFlush(dpy)
+        return True
+    except Exception:
+        return False
+
+
+ALL_DESKTOPS = 0xFFFFFFFF      # _NET_WM_DESKTOP of a window shown on every workspace
+
+
+def _get_cardinal(win_id: int, name: bytes):
+    """First CARDINAL of property `name` on `win_id`, or None if absent/off X11.
+    Format-32 data comes back as C longs, so the value is masked to 32 bits:
+    measured on 64-bit, 0xFFFFFFFF ("all workspaces") reads as 2**64-1."""
+    try:
+        lib = _libx11()
+        dpy = _disp()
+        atom = lib.XInternAtom(dpy, name, False)
+        at, fmt = ctypes.c_ulong(), ctypes.c_int()
+        n, after, data = ctypes.c_ulong(), ctypes.c_ulong(), ctypes.c_void_p()
+        _XA_CARDINAL = 6
+        rc = lib.XGetWindowProperty(dpy, ctypes.c_ulong(win_id), atom, 0, 1, False,
+                                    _XA_CARDINAL, ctypes.byref(at), ctypes.byref(fmt),
+                                    ctypes.byref(n), ctypes.byref(after),
+                                    ctypes.byref(data))
+        try:
+            if rc != 0 or not data.value or fmt.value != 32 or n.value < 1:
+                return None
+            return ctypes.cast(data, ctypes.POINTER(ctypes.c_ulong))[0] & 0xFFFFFFFF
+        finally:
+            if data.value:
+                lib.XFree(data)
+    except Exception:
+        return None
+
+
+def get_desktop(win_id: int):
+    """Workspace index of a window (_NET_WM_DESKTOP), ALL_DESKTOPS if it is on
+    every workspace, None if unknown — measured on Mutter: an unmapped (hidden)
+    window has no such property."""
+    if not win_id:
+        return None
+    return _get_cardinal(win_id, b"_NET_WM_DESKTOP")
+
+
+def current_desktop():
+    """Index of the active workspace (_NET_CURRENT_DESKTOP on the root), or None."""
+    try:
+        root = _libx11().XDefaultRootWindow(_disp())
+    except Exception:
+        return None
+    return _get_cardinal(root, b"_NET_CURRENT_DESKTOP")
+
+
+def move_to_desktop(win_id: int, desktop: int) -> bool:
+    """Ask the WM to move a window to workspace `desktop` (EWMH _NET_WM_DESKTOP
+    client message). Measured on Mutter via XWayland (2026-12-04, spike4_pull):
+    the user's view does NOT follow, and activating the window right after the
+    move (over Qt's own connection) no longer switches workspaces.
+    Best-effort; no-op off X11 / on error."""
+    if not win_id:
+        return False
+    try:
+        lib = _libx11()
+        dpy = _disp()
+        ev = _XEvent()
+        ev.xclient.type = _CLIENT_MESSAGE
+        ev.xclient.send_event = 1
+        ev.xclient.display = dpy
+        ev.xclient.window = win_id
+        ev.xclient.message_type = lib.XInternAtom(dpy, b"_NET_WM_DESKTOP", False)
+        ev.xclient.format = 32
+        ev.xclient.data[0] = desktop
+        ev.xclient.data[1] = 1          # source indication: normal application
+        mask = _SUBSTRUCTURE_REDIRECT | _SUBSTRUCTURE_NOTIFY
+        lib.XSendEvent(dpy, lib.XDefaultRootWindow(dpy), False, mask, ctypes.byref(ev))
         lib.XFlush(dpy)
         return True
     except Exception:
