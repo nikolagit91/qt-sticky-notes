@@ -55,6 +55,19 @@ for izvrsni in ("file:///tmp/zlo.desktop", "file:///home/k/Downloads/x.DESKTOP")
     widgets._open_url(izvrsni)
     check(f"odbija izvrsni {izvrsni.rsplit('.', 1)[1]}", len(pokrenuto) == 0)
 
+# K-137: xdg-open DEKODIRA file: adresu, pa %2E/%74 u imenu i dalje
+# vodi do .desktop datoteke — provjera mora gledati dekodiranu putanju.
+for kodiran in ("file:///tmp/x%2Edesktop", "file:///tmp/x%2edesktop",
+                "file:///tmp/x.desk%74op", "file:///tmp/x%2EDESKTOP", "file:///tmp/x.desktop?y=1"):
+    pokrenuto.clear()
+    widgets._open_url(kodiran)
+    check(f"odbija kodirani .desktop {kodiran[12:]}", len(pokrenuto) == 0)
+for bezopasan in ("file:///tmp/x%2Etxt", "https://example.com/a.desktop.html",
+                  "file:///tmp/moj%20dokument.pdf"):
+    pokrenuto.clear()
+    widgets._open_url(bezopasan)
+    check(f"otvara bezopasno {bezopasan.rsplit('/', 1)[1]}", len(pokrenuto) == 1)
+
 # ── 4) hover pokazuje PRAVI href ──────────────────────────────────────────
 from PyQt6.QtWidgets import QMessageBox
 QMessageBox.information = staticmethod(lambda *a, **k: None)

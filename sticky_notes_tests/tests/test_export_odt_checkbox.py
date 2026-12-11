@@ -68,6 +68,37 @@ c = QTextCursor(doc); c.setPosition(0); c.setPosition(1, QTextCursor.MoveMode.Ke
 check("the live note is untouched (the box is still its clickable anchor)",
       c.charFormat().isAnchor() and c.charFormat().anchorHref() == CHECK_HREF)
 
+# ── Rows TYPED after the box, as the user does (2026-12-08, user's ODT) ─────
+# K-141: text typed after the box (an anchor) stepped out of it with an EMPTY
+# href; Qt's ODF writer writes <text:a> whenever the property is there → the
+# row's text was an empty hyperlink (only in the session it was typed: the save
+# drops the property). K-143: the space after the box is a no-break space
+# (keeps a long first word with the box); LibreOffice SHADES it grey on screen,
+# a grey strip at the row's start that ran into an inline-code chip below.
+from PyQt6.QtCore import Qt, QMimeData
+from PyQt6.QtTest import QTest
+n2 = app.create_new_note(); te2 = n2.text_edit; n2.show(); app.processEvents(); te2.setFocus()
+te2.toggle_checklist(); QTest.keyClicks(te2, "jedna odradjena stavka")
+QTest.keyClick(te2, Qt.Key.Key_Return); QTest.keyClicks(te2, "jedan inline kod")
+te2.select_block_text(te2.textCursor().block()); te2.toggle_inline_code()
+c = te2.textCursor(); c.movePosition(QTextCursor.MoveOperation.End); te2.setTextCursor(c)
+QTest.keyClick(te2, Qt.Key.Key_Return); QTest.keyClick(te2, Qt.Key.Key_Return)
+md = QMimeData(); md.setHtml('<a href="https://example.com/x">pravi link</a>'); md.setText("pravi link")
+te2.insertFromMimeData(md)
+te2.toggle_checkbox(te2.document().begin().position()); app.processEvents()
+odt2 = os.path.join(_SB, "typed.odt"); export.to_odt(te2.document(), odt2)
+xml2 = zipfile.ZipFile(odt2).read("content.xml").decode()
+styles2 = {m.group(1): m.group(2) for m in
+           re.finditer(r'<style:style style:name="([^"]+)"[^>]*>(.*?)</style:style>', xml2, re.S)}
+check("typed rows: no empty hyperlink (K-141)", 'xlink:href=""' not in xml2)
+check("typed rows: a real link is still a hyperlink", 'xlink:href="https://example.com/x"' in xml2)
+check("no no-break space anywhere after a box (K-143)",
+      not re.search("[\u2610\u2611](</text:span>\\s*<text:span[^>]*>)?\u00a0", xml2))
+for glyph in (CHECK_DONE, CHECK_EMPTY):
+    m = re.search(rf'<text:span text:style-name="([^"]+)">{glyph}</text:span>', xml2)
+    st = styles2.get(m.group(1), "") if m else ""
+    check(f"{glyph}: the gap after the box is the box's letter spacing", "fo:letter-spacing=" in st)
+
 # Real check through LibreOffice when it is installed: the PDF it makes from the
 # ODT must not need the colour-emoji font.
 if shutil.which("soffice") and shutil.which("pdffonts"):

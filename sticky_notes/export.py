@@ -11,10 +11,10 @@ quirks (notably the pixel-vs-point default-font fix).
 
 import re
 
-from PyQt6.QtCore import Qt, QRectF, QPoint
+from PyQt6.QtCore import Qt, QRectF, QPoint, QUrl
 from PyQt6.QtGui import QTextListFormat, QPixmap, QPainter, QColor, QRegion, QTextCursor
 
-from .widgets import CHECK_EMPTY, CHECK_DONE
+from .widgets import CHECK_EMPTY, CHECK_DONE, CHECK_HREF
 
 
 def _roman(n: int) -> str:
@@ -31,15 +31,25 @@ def _roman(n: int) -> str:
     return "".join(out)
 
 
+def _alpha(n: int) -> str:
+    """1 → a, 26 → z, 27 → aa, 28 → ab … — the letters Qt draws on screen
+    (K-131: `% 26` gave „a.” again for the 27th item)."""
+    out = ""
+    while n > 0:
+        n, r = divmod(n - 1, 26)
+        out = chr(ord("a") + r) + out
+    return out
+
+
 def _marker(style, index: int) -> str:
     """Bullet/number marker for a list item (index is 0-based within its list)."""
     S = QTextListFormat.Style
     if style == S.ListDecimal:
         return f"{index + 1}. "
     if style == S.ListLowerAlpha:
-        return f"{chr(ord('a') + index % 26)}. "
+        return f"{_alpha(index + 1)}. "
     if style == S.ListUpperAlpha:
-        return f"{chr(ord('A') + index % 26)}. "
+        return f"{_alpha(index + 1).upper()}. "
     if style == S.ListLowerRoman:
         return f"{_roman(index + 1)}. "
     if style == S.ListUpperRoman:
@@ -51,13 +61,56 @@ def _marker(style, index: int) -> str:
     return "● "   # ListDisc and any fallback
 
 
+def _link_target(href: str) -> str:
+    """What a link points to, as a reader would type it: a path for a local
+    file/folder, the address otherwise."""
+    return QUrl(href).toLocalFile() if href.startswith("file:") else href
+
+
+def _same_address(text: str, target: str) -> bool:
+    """Is the link text already its own address (a typed/pasted URL, or
+    „www.…” linked as http://www.…)? Then TXT must not repeat it."""
+    def bare(s):
+        s = s.strip().rstrip("/")
+        return s.split("://", 1)[1] if "://" in s else s.removeprefix("mailto:")
+    return bare(text) == bare(target)
+
+
+def _block_text(block) -> str:
+    """The block's text with every link followed by „ (address)" — plain text
+    has no links, so a link to a folder came out as just its name and a link
+    with its own text („click here") lost its address (K-75). One link split
+    into several fragments (part of it bold) gets its address once."""
+    out, run_text, run_href = [], "", ""
+
+    def flush():
+        if run_href:
+            target = _link_target(run_href)
+            if not _same_address(run_text, target):
+                out.append(f" ({target})")
+
+    it = block.begin()
+    while not it.atEnd():
+        frag = it.fragment()
+        it += 1
+        f = frag.charFormat()
+        href = f.anchorHref() if f.isAnchor() and f.anchorHref() != CHECK_HREF else ""
+        if href != run_href:
+            flush()
+            run_text, run_href = "", href
+        run_text += frag.text()
+        out.append(frag.text())
+    flush()
+    return "".join(out)
+
+
 def to_plain_text(document) -> str:
     """Plain text with list markers and nested-list indentation preserved."""
     lines = []
     block = document.firstBlock()
     while block.isValid():
         # Web text brings no-break spaces; Qt's own toPlainText writes a space.
-        text = block.text().replace("\u00a0", " ")
+        text = _block_text(block).replace("\u00a0", " ")
         try:
             lst = block.textList()
         except Exception:
@@ -104,6 +157,26 @@ def suggest_filename(plain_text: str) -> str:
     return safe or "note"
 
 
+def _copy_document(document):
+    """A private copy of the note's document to prepare for export.
+
+    K-127 (review 2026-12): Qt 6.4.2 `QTextDocument::clone()` segfaults when the
+    document is exactly ONE empty block that is a list item (a new note with only
+    a bullet) — the whole app went down on Export PDF/ODT. Two empty items, a
+    space in the item or an empty line before it do not crash. For that one shape
+    the copy is built from HTML instead (there is no text to lose; the list stays).
+    Every other document is cloned as before (HTML is not a perfectly faithful
+    copy). On a Qt upgrade see docs/QT_ZAOBILAZNICE.md."""
+    first = document.begin()
+    if document.blockCount() == 1 and first.length() == 1 and first.textList() is not None:
+        from PyQt6.QtGui import QTextDocument
+        doc = QTextDocument()
+        doc.setDefaultFont(document.defaultFont())
+        doc.setHtml(document.toHtml())
+        return doc
+    return document.clone()
+
+
 def to_odt(document, path: str) -> None:
     """Write the note to an OpenDocument (.odt) file via Qt's native ODF writer.
 
@@ -118,7 +191,7 @@ def to_odt(document, path: str) -> None:
     """
     from PyQt6.QtGui import QTextDocumentWriter, QFont
 
-    doc = document.clone()
+    doc = _copy_document(document)
     df = QFont(document.defaultFont())
     if df.pointSize() <= 0 and df.pixelSize() > 0:
         df.setPointSizeF(df.pixelSize() * 72.0 / 96.0)
@@ -139,6 +212,7 @@ def to_odt(document, path: str) -> None:
     _odt_indents(doc)
     _odt_font_families(doc)
     _odt_checkboxes(doc)
+    _drop_non_links(doc)
     _flatten_alpha(doc)
 
     writer = QTextDocumentWriter(path)
@@ -199,7 +273,7 @@ def _display_palette(doc, dark: bool) -> None:
     if not dark:
         return
     from PyQt6.QtGui import QTextCursor, QTextCharFormat
-    from .widgets import drawn_colour
+    from .widgets import drawn_colour, _OWN_STRIKE_MARK
     runs = []
     blk = doc.begin()
     while blk.isValid():
@@ -209,14 +283,17 @@ def _display_palette(doc, dark: bool) -> None:
             it += 1
             col = drawn_colour(frag.charFormat(), blk.text(), True)
             if col is not None:
-                runs.append((frag.position(), frag.position() + frag.length(), col))
+                runs.append((frag.position(), frag.position() + frag.length(), col,
+                             frag.charFormat().hasProperty(_OWN_STRIKE_MARK)))
         blk = blk.next()
-    for a, z, col in runs:
+    for a, z, col, own_strike in runs:
         c = QTextCursor(doc)
         c.setPosition(a)
         c.setPosition(z, QTextCursor.MoveMode.KeepAnchor)
         nf = QTextCharFormat()
         nf.setForeground(col)
+        if own_strike:
+            nf.setUnderlineColor(col)     # Qt draws the strike in it (K-51)
         c.mergeCharFormat(nf)
 
 
@@ -261,24 +338,68 @@ def _odt_checkboxes(doc) -> None:
       ODF writer writes only the OLD font-family property, so set both.
     - The box is an anchor to the app-internal x-sticky-check, and the space
       after it carries an empty href — both went out as hyperlinks. Plain text.
+    - The space after the box is a NO-BREAK space (a long first word stays with
+      the box); LibreOffice shades one grey on screen — a grey strip at the
+      row's start, running into an inline-code chip below (user report
+      2026-12-08, K-143). It becomes the box's letter spacing, the same width:
+      no character to shade, and the word still can't wrap away from the box.
     """
-    from PyQt6.QtGui import QTextCursor, QTextFormat
-    blk = doc.begin()
+    from PyQt6.QtGui import QTextCursor, QTextFormat, QFont, QFontMetricsF
+    df = doc.defaultFont()
+    rows, blk = [], doc.begin()
     while blk.isValid():
         if blk.text()[:1] in (CHECK_EMPTY, CHECK_DONE):
-            ends = 2 if blk.text()[1:2] in (" ", "\u00a0") else 1   # the box and its space
-            for i in range(ends):
-                c = QTextCursor(doc)
-                c.setPosition(blk.position() + i)
-                c.setPosition(blk.position() + i + 1, QTextCursor.MoveMode.KeepAnchor)
-                f = c.charFormat()
-                f.clearProperty(QTextFormat.Property.IsAnchor)
-                f.clearProperty(QTextFormat.Property.AnchorHref)
-                if i == 0:
-                    f.setFontFamilies([_BOX_FONT])
-                    f.setProperty(QTextFormat.Property.OldFontFamily, _BOX_FONT)
-                c.setCharFormat(f)
+            rows.append(blk.position())
         blk = blk.next()
+    for pos in reversed(rows):            # a deleted space shifts what follows
+        t = doc.findBlock(pos).text()
+        c = QTextCursor(doc)
+        c.setPosition(pos)
+        c.setPosition(pos + 1, QTextCursor.MoveMode.KeepAnchor)
+        f = c.charFormat()
+        f.clearProperty(QTextFormat.Property.IsAnchor)
+        f.clearProperty(QTextFormat.Property.AnchorHref)
+        f.setFontFamilies([_BOX_FONT])
+        f.setProperty(QTextFormat.Property.OldFontFamily, _BOX_FONT)
+        if t[1:2] in (" ", "\u00a0"):
+            s = QTextCursor(doc)
+            s.setPosition(pos + 2)            # format of the char before: the space
+            w = QFontMetricsF(s.charFormat().font().resolve(df)).horizontalAdvance(t[1])
+            f.setFontLetterSpacingType(QFont.SpacingType.AbsoluteSpacing)
+            f.setFontLetterSpacing(w)         # = the space _print_hang measured
+            s.setPosition(pos + 1)
+            s.setPosition(pos + 2, QTextCursor.MoveMode.KeepAnchor)
+            s.removeSelectedText()
+        c.setCharFormat(f)
+
+
+def _drop_non_links(doc) -> None:
+    """On a CLONE for ODT and PDF: anchors that are not real links stop being
+    anchors. Both writers turn every one into a hyperlink: the checklist boxes
+    (anchors to the app-internal x-sticky-check — a click in a PDF viewer tried
+    to open it, K-144) and text that merely CARRIES an empty link address —
+    typed after a box, or a link cleared that way (recolor_links) — a link to
+    nothing (K-141 ODT, K-144 PDF). Collected first, then written (a write can
+    unite fragments — K-136)."""
+    from PyQt6.QtGui import QTextCursor, QTextFormat
+    href = QTextFormat.Property.AnchorHref
+    spans, blk = [], doc.firstBlock()
+    while blk.isValid():
+        it = blk.begin()
+        while not it.atEnd():
+            frag = it.fragment(); f = frag.charFormat()
+            if f.hasProperty(href) and f.anchorHref() in ("", CHECK_HREF):
+                spans.append((frag.position(), frag.length()))
+            it += 1
+        blk = blk.next()
+    for pos, length in spans:
+        c = QTextCursor(doc)
+        c.setPosition(pos)
+        c.setPosition(pos + length, QTextCursor.MoveMode.KeepAnchor)
+        f = c.charFormat()                    # the fragment's own format (one span)
+        f.clearProperty(QTextFormat.Property.IsAnchor)
+        f.clearProperty(href)
+        c.setCharFormat(f)
 
 
 def _flatten_alpha(doc, paper: str = "#ffffff") -> None:
@@ -306,7 +427,9 @@ def _flatten_alpha(doc, paper: str = "#ffffff") -> None:
                 bf.setBackground(blend(bbr.color(), page))
                 QTextCursor(blk).setBlockFormat(bf)
             under = blk.blockFormat().background().color()
-        it = blk.begin()
+        # Collected first, then written: a write can make a fragment equal to its
+        # neighbour, Qt unites them and the iterator is left on a freed node (K-136).
+        spans, it = [], blk.begin()
         while not it.atEnd():
             frag = it.fragment()
             cf = QTextCharFormat()
@@ -317,11 +440,13 @@ def _flatten_alpha(doc, paper: str = "#ffffff") -> None:
             if bg.style() != Qt.BrushStyle.NoBrush and bg.color().alpha() < 255:
                 cf.setBackground(blend(bg.color(), under))
             if cf.properties():
-                cur = QTextCursor(doc)
-                cur.setPosition(frag.position())
-                cur.setPosition(frag.position() + frag.length(), QTextCursor.MoveMode.KeepAnchor)
-                cur.mergeCharFormat(cf)
+                spans.append((frag.position(), frag.length(), cf))
             it += 1
+        for pos, length, cf in spans:
+            cur = QTextCursor(doc)
+            cur.setPosition(pos)
+            cur.setPosition(pos + length, QTextCursor.MoveMode.KeepAnchor)
+            cur.mergeCharFormat(cf)
         blk = blk.next()
 
 
@@ -345,16 +470,19 @@ def _restore_code_fills(doc, ink, block_fill: bool = True) -> None:
             cur.setBlockFormat(bf)
         # Block code's own chars never carry a char background, so any here is inline.
         chip_bg = ink.code_inline_bg if in_code else inline_bg
-        it = blk.begin()
+        # Collected first, then written (K-136 — see _flatten_alpha).
+        spans, it = [], blk.begin()
         while not it.atEnd():
             frag = it.fragment()
             if frag.isValid() and frag.charFormat().background().style() != Qt.BrushStyle.NoBrush:
-                cf = QTextCharFormat(); cf.setBackground(chip_bg)
-                cur = QTextCursor(doc)
-                cur.setPosition(frag.position())
-                cur.setPosition(frag.position() + frag.length(), QTextCursor.MoveMode.KeepAnchor)
-                cur.mergeCharFormat(cf)
+                spans.append((frag.position(), frag.length()))
             it += 1
+        cf = QTextCharFormat(); cf.setBackground(chip_bg)
+        for pos, length in spans:
+            cur = QTextCursor(doc)
+            cur.setPosition(pos)
+            cur.setPosition(pos + length, QTextCursor.MoveMode.KeepAnchor)
+            cur.mergeCharFormat(cf)
         blk = blk.next()
 
 
@@ -580,7 +708,7 @@ def to_pdf(document, path: str, page_color: str = None) -> None:
     writer.setPageSize(QPageSize(QPageSize.PageSizeId.A4))
     writer.setPageMargins(QMarginsF(15, 15, 15, 15), QPageLayout.Unit.Millimeter)
 
-    doc = document.clone()
+    doc = _copy_document(document)
     doc.setDefaultFont(document.defaultFont())
     _print_hang(doc)
 
@@ -599,6 +727,7 @@ def to_pdf(document, path: str, page_color: str = None) -> None:
         # The page is the note's colour: on a dark one draw palette colours as
         # their dark twins, as the editor does (its highlighter isn't in a clone).
         _display_palette(doc, ink.dark)
+    _drop_non_links(doc)                # boxes and empty hrefs: no PDF links (K-144)
 
     painter = QPainter()
     if not painter.begin(writer):

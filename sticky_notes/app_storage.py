@@ -261,11 +261,13 @@ class StorageMixin:
         2026-12 K-119, user decision 2026-12-05). Skipped when nothing changed
         since that generation: identical copies only pushed real history out
         (K-122)."""
-        gens = self.list_backups()
-        if gens:
-            age = datetime.datetime.now().timestamp() - gens[0]["mtime"]
-            if age < 86400:
-                return
+        now = datetime.datetime.now().timestamp()
+        # A generation from the FUTURE (clock was set ahead) has a negative
+        # age and stopped the daily backup until the clock caught up with it —
+        # possibly a year with no backup and no word (O-43). Only past ones count.
+        past = [g for g in self.list_backups() if g["mtime"] <= now]
+        if past and now - past[0]["mtime"] < 86400:
+            return
         self._new_backup_generation(skip_if_unchanged=True)
 
     # ── Backup generations (folder: BACKUP_DIR) ────────────────────────────────

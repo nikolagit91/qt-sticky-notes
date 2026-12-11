@@ -13,7 +13,7 @@ from PyQt6.QtWidgets import (
     QSpinBox, QFrame, QColorDialog, QDateEdit, QTimeEdit,
 )
 from PyQt6.QtCore import Qt, QDateTime, QDate, QTime
-from PyQt6.QtGui import QFont, QTextCharFormat, QColor
+from PyQt6.QtGui import QFont, QColor
 
 from .config import FONT_SIZE_MIN, FONT_SIZE_MAX
 from .i18n import tr, format_datetime, date_time_formats
@@ -287,8 +287,14 @@ class NoteDialogsMixin:
         dlg.deleteLater()
 
     def _open_full_font_picker(self):
+        # Opens at the family and size the toolbar shows (the selection's / the
+        # caret's): it opened at the default font's size, so changing only the
+        # family shrank a 30pt heading to it (review 2026-12 K-148).
+        start = QFont(self._current_font_family)
+        start_size = int(self.font_size_label.text())
+        start.setPointSize(start_size)
         font, ok = QFontDialog.getFont(
-            QFont(self._current_font_family),
+            start,
             self,
             tr("Choose Font"),
             QFontDialog.FontDialogOption.DontUseNativeDialog
@@ -314,15 +320,13 @@ class NoteDialogsMixin:
                 group.beginEditBlock()
             with te.done_look_kept():
                 self._apply_font_family(font.family())
-                if font.pointSize() > 0:
-                    self._font_size = max(FONT_SIZE_MIN, min(FONT_SIZE_MAX, font.pointSize()))
-                    self.font_size_label.setText(str(self._font_size))
-                    te.setFocus()
-                    cursor = te.textCursor()
-                    fmt = QTextCharFormat()
-                    fmt.setFontPointSize(self._font_size)
-                    cursor.mergeCharFormat(fmt)
-                    te.setTextCursor(cursor)
+                # A size only when the user changed it — a mixed selection
+                # (heading + body) keeps its sizes on a family-only pick. Set
+                # the way the size popup sets it: list markers and their room
+                # follow (K-148; merged straight on, the first item's marker
+                # stayed small and a big "1." ran off the edge).
+                if font.pointSize() > 0 and font.pointSize() != start_size:
+                    self._apply_font_size(font.pointSize(), te.textCursor())
             if group is not None:
                 group.endEditBlock()
             # Same re-sync as _keeps_done_look: the toolbar was read before the

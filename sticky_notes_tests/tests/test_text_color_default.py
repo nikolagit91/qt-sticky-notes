@@ -153,7 +153,11 @@ check("text before the link lost its red", fg_at(0) is None)
 fresh("<p>kod</p>"); caret(1)
 te.toggle_code_block(); app.processEvents()
 code_fg = te.code_fg_color.name().lower()
-select(0, 3); n._apply_text_color(RED)
+# Red written straight into the document, as an old note carries it: the
+# picker no longer colours code (K-146, code is always the code colour).
+_red = QTextCharFormat(); _red.setForeground(QColor(RED))
+_c = QTextCursor(doc); _c.setPosition(0); _c.setPosition(3, QTextCursor.MoveMode.KeepAnchor)
+_c.mergeCharFormat(_red)
 check("(setup) code text turned red", fg_at(0) == RED)
 select(0, 3); n._apply_default_text_color()
 check("Default inside a code block restores the code text colour",

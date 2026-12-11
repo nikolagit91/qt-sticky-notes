@@ -481,12 +481,14 @@ class StickyNote(NoteDialogsMixin, QWidget):
         self.text_edit.note_bg_color = self.color
         self.text_edit.textChanged.connect(lambda: self._save_timer.start(600))
         self.text_edit.textChanged.connect(self._on_text_changed)
+        self.text_edit.textChanged.connect(self._sync_placeholder)   # after the cleanup above
         self.text_edit.textChanged.connect(self._update_check_progress)
 
         # Connect toolbar state updates AFTER text_edit is created
         self.text_edit.cursorPositionChanged.connect(self._update_toolbar_state)
         self.text_edit.selectionChanged.connect(self._update_toolbar_state)
         self.text_edit.list_exited.connect(self._update_toolbar_state)
+        self.text_edit.undo_redone.connect(self._update_toolbar_state)   # K-134
 
         # ── Keyboard shortcuts (Ctrl+B/I/U/S, Ctrl+M inline code) ───────────
         self.text_edit._fmt_shortcuts = {
@@ -995,9 +997,25 @@ class StickyNote(NoteDialogsMixin, QWidget):
         """No text AND no bullet left. An empty bullet still counts as content:
         deleting the last letter (or a pasted link) keeps the bullet, like any
         editor, and only the Backspace that removes the bullet empties the note
-        and runs the reset (review 2026-11 K-11)."""
+        and runs the reset (review 2026-11 K-11). Nor is a note the input
+        method is composing in: a composition over the whole note empties it
+        for a moment, and the reset wiped the selection's format (K-151)."""
         doc = self.text_edit.document()
-        return doc.isEmpty() and doc.begin().textList() is None
+        return (doc.isEmpty() and doc.begin().textList() is None
+                and not self.text_edit._composing())
+
+    def _sync_placeholder(self):
+        """The faint "Write your note here…" belongs to an empty PLAIN line only.
+        On an empty code block it sat on the box — dark grey on the dark box of a
+        light note, reading as if something were typed (K-133, review 2026-12);
+        a bullet already hid it. Follows the document, so Ctrl+Z/Ctrl+Y and the
+        empty-note cleanup bring it back or hide it too."""
+        te = self.text_edit
+        first = te.document().begin()
+        want = ("" if te._is_code_block(first) or first.textList() is not None
+                else tr("Write your note here…"))
+        if te.placeholderText() != want:
+            te.setPlaceholderText(want)
 
     def _on_text_changed(self):
         # During construction/restore the document is transiently empty; running
@@ -1127,6 +1145,17 @@ class StickyNote(NoteDialogsMixin, QWidget):
 
     @_keeps_done_look
     def _apply_font_family(self, family: str):
+        # Code is always monospace (K-132, review 2026-12, user: option A): a
+        # pick with the caret in code changes nothing; one over a selection
+        # leaves the code in it alone. Code that took the font went back to
+        # monospace at the next re-ink — a theme flip then wrote the document
+        # (1–4 empty Ctrl+Z steps) and the pick silently vanished.
+        te = self.text_edit
+        cursor = te.textCursor()
+        if not cursor.hasSelection() and (te._is_code_block(cursor.block())
+                                          or te._is_inline_code(te.currentCharFormat())):
+            te.setFocus()
+            return
         self._current_font_family = family
         self.text_edit.code_revert_family = family
         short = family.split()[0][:6]
@@ -1141,6 +1170,11 @@ class StickyNote(NoteDialogsMixin, QWidget):
         fmt.setFontFamilies([family])
         cursor.beginEditBlock()
         cursor.mergeCharFormat(fmt)
+        if cursor.hasSelection():
+            # …and the code caught in the selection stays monospace, in the
+            # same Ctrl+Z (both write only what differs).
+            te.normalize_code_blocks()
+            te.normalize_inline_code()
         # A checklist row's box is drawn in its first letter's font: the row's
         # hanging indent follows it, in the same Ctrl+Z.
         self.text_edit._apply_check_margins()
@@ -1153,16 +1187,36 @@ class StickyNote(NoteDialogsMixin, QWidget):
         # The dark picker shows dark twins; the document stores the real colour
         # (the highlighter draws the twin on a dark note).
         hex_color = palette_real(hex_color)
+        # Code is always the code colour (K-146, user decision 2026-12-08 —
+        # inline code too; K-132 is the font's twin): a pick with the caret in
+        # code changes nothing; one over a selection leaves the code in it
+        # alone. In a code block the pick vanished at the next re-ink, which
+        # wrote the document (+3 Ctrl+Z); inline code kept it.
+        te = self.text_edit
+        cursor = te.textCursor()
+        if not cursor.hasSelection() and (te._is_code_block(cursor.block())
+                                          or te._is_inline_code(te.currentCharFormat())):
+            te.setFocus()
+            return
         self._text_color = hex_color
         # NOT checkbox_text_color: that is the note's DEFAULT checklist ink, which
         # every new box and item takes — writing the pick there leaked the
         # user's colour into every new checklist item.
-        self.text_edit.setFocus()
+        te.setFocus()
         fmt = QTextCharFormat()
         fmt.setForeground(QColor(hex_color))
+        if cursor.hasSelection():
+            edit = te._undo_anchor()        # one Ctrl+Z with the code put back
+            edit.beginEditBlock()
         # Skip link characters — recolouring a link would strip the cue that
         # tells the user it IS a link, while it still opens on click.
-        self.text_edit.merge_format_preserving_links(fmt)
+        te.merge_format_preserving_links(fmt)
+        if cursor.hasSelection():
+            # …and the code caught in the selection keeps its colour (both
+            # write only what differs).
+            te.normalize_code_blocks()
+            te.normalize_inline_code()
+            edit.endEditBlock()
         self._update_toolbar_state(prefer_current=True)
 
     @_keeps_done_look
@@ -1468,6 +1522,7 @@ class StickyNote(NoteDialogsMixin, QWidget):
     @_keeps_done_look
     def _fmt_underline(self):
         self.text_edit.setFocus()
+        self.text_edit.unlink_typing_format()   # toggle what will be TYPED (K-135)
         fmt = QTextCharFormat()
         fmt.setFontUnderline(not self._selection_all("underline"))
         # Skip link characters: a link's underline is one of the two cues that
@@ -1600,7 +1655,12 @@ class StickyNote(NoteDialogsMixin, QWidget):
                         # Built on the TYPING format: a colour/B picked before the
                         # bullet lives only there, and createList resets typing to
                         # this block format — it was lost (review 2026-11 K-19).
-                        pending = QTextCharFormat(self.text_edit.currentCharFormat())
+                        # …but not inline code: the item and its marker start
+                        # plain, as a checklist does here (K-45) and Enter does
+                        # (K-26) — the first letter came out inline in the note
+                        # font, and a re-ink then wrote the document (K-150).
+                        pending = self.text_edit._without_inline_code(
+                            self.text_edit.currentCharFormat())
                         cursor.movePosition(cursor.MoveOperation.Start)
                         cursor.createList(fmt)
                         char_fmt = pending
@@ -1622,6 +1682,9 @@ class StickyNote(NoteDialogsMixin, QWidget):
             self.text_edit.setTextCursor(cursor)
             self.text_edit.setFocus()
             self.btn_bullet.setChecked(style is not None)
+            # The typing format may have changed (inline code dropped, K-150)
+            # while the caret stayed put — no cursorPositionChanged: re-read.
+            self._update_toolbar_state()
         except Exception as e:
             # Caught (an exception escaping a Qt slot aborts the app under
             # PyQt6) — but never with the edit block left OPEN: no textChanged
@@ -1794,7 +1857,10 @@ class StickyNote(NoteDialogsMixin, QWidget):
 
         self.btn_bold.setChecked(fmt.fontWeight() >= QFont.Weight.DemiBold)
         self.btn_italic.setChecked(fmt.fontItalic())
-        self.btn_underline.setChecked(fmt.fontUnderline())
+        # At a link with no selection the next letter is plain text (typing
+        # steps out of the link) — show that, not the link's own underline (K-135).
+        self.btn_underline.setChecked(fmt.fontUnderline() and not (
+            fmt.isAnchor() and not cursor.hasSelection()))
         self.btn_strike.setChecked(fmt.fontStrikeOut())
         self.btn_bullet.setChecked(bool(cursor.currentList()))
         self.btn_code.setChecked(self.text_edit._is_code_block(cursor.block()))
@@ -1963,8 +2029,9 @@ class StickyNote(NoteDialogsMixin, QWidget):
         self.app_ref._trim_memory()   # return file-dialog memory to the OS
         if not path:
             return
-        if not os.path.splitext(path)[1]:
-            path += f".{fmt}"          # append extension only if the user gave none
+        if not path.lower().endswith(f".{fmt}"):
+            # „biljeska.v2” has an extension, but not this one (O-52)
+            path += f".{fmt}"
 
         try:
             if fmt == "pdf":

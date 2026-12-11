@@ -252,15 +252,19 @@ check("13: the ☑ row is there", len(rowb) == 1, rows(te))
 check("13: done look exact (struck, alpha as stored)",
       rowb and not te._lacks_done_look(rowb[0], rowb[0].position() + 2), rows(te))
 
-print("14 (K-60): Alt+Down moves a sub-item below a plain line → no orphan")
+print("14 (K-60; O-57 2026-12-07, user option A): Alt+Down on the LAST sub-item above a plain line")
+# Before O-57 Alt+Down moved the sub-item alone below the plain line (K-60 then
+# promoted it). Now an item moves with its sub-items among its siblings only:
+# the last sub-item of its parent stays (Shift+Tab takes it out) — no orphan,
+# nothing written.
 n, te = parent_child()
 key(te, K.Key_Return); key(te, K.Key_Return); QTest.keyClicks(te, "x"); settle()
 te.document().clearUndoRedoStacks(); before = rows(te)
 caret(te, 1, 3); key(te, K.Key_Down, M.AltModifier); settle()
-check("14: c moved below x (setup)", [r[0] for r in rows(te)] == [CHECK_EMPTY + " P", "x", CHECK_EMPTY + " c"], rows(te))
+check("14: c stays under P (last sub-item)", rows(te) == before, rows(te))
 check("14: no orphan", not orphans(te), rows(te))
-undo(te)
-check("14: one Ctrl+Z → as before", rows(te) == before, rows(te))
+check("14: nothing written (no empty Ctrl+Z)", te.document().availableUndoSteps() == 0,
+      te.document().availableUndoSteps())
 
 print("FAILS:", fails if fails else "none")
 sys.exit(1 if fails else 0)

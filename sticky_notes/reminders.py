@@ -104,5 +104,8 @@ class ReminderScheduler:
                     pass
 
     def _on_action(self, note, key):
-        if key == "snooze":
+        # Firing consumed the reminder, so one still pending was set AFTER this
+        # notification (GNOME keeps old ones in its list): Snooze must not
+        # silently replace it — e.g. tomorrow's turning into "in 10 min" (O-13).
+        if key == "snooze" and getattr(note, "_reminder", None) is None:
             note.set_reminder(time.time() + _SNOOZE_SECONDS)
