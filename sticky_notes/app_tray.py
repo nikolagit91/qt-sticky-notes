@@ -153,7 +153,11 @@ class TrayMixin:
 
     def _on_tray_click(self, reason):
         if reason == QSystemTrayIcon.ActivationReason.Trigger:
-            if any(n.isVisible() for n in self.notes.values()):
+            # "Shown" means shown HERE — the same test Show All uses. Notes shown
+            # only on another workspace must not turn this click into Hide All
+            # (review 2026-12 O-70).
+            if any(n.isVisible() and self._on_current_workspace(n)
+                   for n in self.notes.values()):
                 self.hide_all_notes()
             else:
                 self.show_all_notes()

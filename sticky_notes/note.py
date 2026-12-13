@@ -1499,6 +1499,11 @@ class StickyNote(NoteDialogsMixin, QWidget):
 
         self._toolbar_anim.start()
 
+        # Same ink as the rest of the header, honouring the auto-contrast toggle
+        # (without auto=… a dark note with the setting OFF gave just this button
+        # the light-ink hover — review 2026-12 O-71).
+        ink = note_ink(self._qcolor_base,
+                       auto=getattr(self.app_ref, "_auto_contrast", True))
         if self._toolbar_visible:
             if _HAS_SVG:
                 self.btn_toolbar_toggle.setIcon(_make_lock_icon(_SVG_TOOLBAR, 16, fill=self._icon_fill))
@@ -1506,7 +1511,7 @@ class StickyNote(NoteDialogsMixin, QWidget):
                 self.btn_toolbar_toggle.setText("")
             else:
                 self.btn_toolbar_toggle.setText("Aa")
-            self.btn_toolbar_toggle.setStyleSheet(header_btn_style(note_ink(self._qcolor_base), 14))
+            self.btn_toolbar_toggle.setStyleSheet(header_btn_style(ink, 14))
         else:
             if _HAS_SVG:
                 self.btn_toolbar_toggle.setIcon(_make_lock_icon(_SVG_TOOLBAR, 16, fill="#6e6e6e"))
@@ -1515,7 +1520,7 @@ class StickyNote(NoteDialogsMixin, QWidget):
             else:
                 self.btn_toolbar_toggle.setText("Aa")
             self.btn_toolbar_toggle.setStyleSheet(
-                header_btn_style(note_ink(self._qcolor_base), 14) +
+                header_btn_style(ink, 14) +
                 "QPushButton { color: rgba(85,85,85,100); }"
             )
 
