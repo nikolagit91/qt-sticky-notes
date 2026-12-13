@@ -145,6 +145,11 @@ class StickyNote(NoteDialogsMixin, QWidget):
         self._icon_unlocked = _make_lock_icon(_SVG_UNLOCKED, fill=self._icon_fill)
         self._icon_pinned   = _make_lock_icon(_SVG_PIN, fill=self._icon_fill)
         self._save_timer.timeout.connect(self.app_ref.save_notes)
+        # The window title follows the automatic name (first line) once typing
+        # settles — same debounce as saving, so it isn't recomputed per keystroke.
+        # It used to be set only on build/rename: a new note stayed "Untitled"
+        # (review 2026-12 O-72).
+        self._save_timer.timeout.connect(self._refresh_window_title)
 
         # Debounce timer for snap-on-release: while a drag/resize is in progress
         # moveEvent/resizeEvent fire repeatedly and keep restarting this; ~150 ms

@@ -803,6 +803,10 @@ class StickyNotesApp(StorageMixin, SettingsMixin, TrayMixin, QApplication):
             return
         note.set_hidden(False)     # revealing a hidden note un-hides it (persisted)
         self.save_notes()
+        # An open Manager must stop showing the "hidden" eye, whose click would
+        # hide the note again — as the reminder path does (review 2026-12 O-73,
+        # twin of 2026-11 O-15).
+        self._refresh_manager()
 
     def _refresh_manager(self):
         """Refresh the Notes Manager iff it's open. Single choke point so every

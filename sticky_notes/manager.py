@@ -32,6 +32,10 @@ class ElidingLabel(QLabel):
     def __init__(self, text: str = "", parent=None):
         super().__init__(parent)
         self._full = text
+        # A note's name is plain text. QLabel's default AutoText draws anything
+        # that looks like HTML as HTML: "<div …>" gave an empty row, and even
+        # "a < b i c > d" lost its middle (review 2026-12 K-170).
+        self.setTextFormat(Qt.TextFormat.PlainText)
         # Don't demand width for the full text — take what the layout gives and
         # elide into it; otherwise a long name would stretch the whole window.
         self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
