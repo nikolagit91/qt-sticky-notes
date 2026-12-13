@@ -216,6 +216,14 @@ class StorageMixin:
             msg.deleteLater()
             if choice != QMessageBox.StandardButton.Yes:
                 return
+            # Counted again: the tray and the global shortcut are not blocked by
+            # the question, so notes made while it was open went past the limit
+            # (review 2026-12 K-169).
+            capacity = ACTIVE_LIMIT - len(self.notes)
+            if capacity <= 0:
+                QMessageBox.warning(parent, tr("Import Failed"),
+                    tr("You already have {} active notes — the maximum.\nMove some notes to Trash before importing.").format(ACTIVE_LIMIT))
+                return
             data = data[:capacity]
 
         # Import — assign fresh UUIDs, cascade positions, and rebuild each note
