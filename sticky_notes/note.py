@@ -1980,6 +1980,9 @@ class StickyNote(NoteDialogsMixin, QWidget):
         del_act.triggered.connect(self._move_to_trash)
 
         menu.exec(QCursor.pos())
+        # Freed once closed: a child of the note, it stayed for the whole
+        # session — two menus (with Export) per opening (review 2026-12 K-168).
+        menu.deleteLater()
 
     def _copy_note(self):
         g = self.geometry()
@@ -2010,7 +2013,9 @@ class StickyNote(NoteDialogsMixin, QWidget):
 
     def _open_export_menu(self):
         """Ctrl+E: pop the export format chooser at the cursor."""
-        self._build_export_menu(self).exec(QCursor.pos())
+        menu = self._build_export_menu(self)
+        menu.exec(QCursor.pos())
+        menu.deleteLater()      # freed once closed, like the ⋮ menu (K-168)
 
     def _export_as(self, fmt: str):
         """Export this note to a plain-text, OpenDocument, or PDF file."""
@@ -2265,9 +2270,24 @@ class StickyNote(NoteDialogsMixin, QWidget):
                 a.stop()
 
     def closeEvent(self, event):
-        # Break references and stop timers so the widget can be garbage-collected
-        # promptly instead of lingering in a reference cycle (app_ref ↔ note)
-        self.stop_timers()
-        super().closeEvent(event)
+        """Alt+F4 / the window manager's close = the note's own ✕: hide it,
+        remember that, save (user decision 2026-12-11, review O-51).
+        It used to stop every timer here, cancelling a pending save, and left
+        _hidden False: the note was gone but listed as visible, and came back
+        at the next start.
+
+        Only a SPONTANEOUS close is the user's: the window system's close
+        request (Alt+F4) arrives spontaneous, while Qt's own quit() — Quit,
+        Restart, SIGTERM — asks every visible window to close with a
+        non-spontaneous event, and gives up quitting if one refuses (measured
+        on real xcb, probe_close_origin_xcb.py). Refusing that one too hid a
+        note per Quit and kept the app running (found on GNOME 2026-12-11)."""
+        if not event.spontaneous():
+            super().closeEvent(event)   # the app is quitting: let the window go
+            return
+        event.ignore()          # the widget lives on, hidden — exactly like ✕
+        if self.locked:
+            return              # a locked note's ✕ is disabled, so Alt+F4 does nothing too (K-165)
+        self._hide_note()
 
 

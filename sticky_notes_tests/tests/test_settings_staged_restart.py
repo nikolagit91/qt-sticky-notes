@@ -71,7 +71,9 @@ check("reopen: restart flag cleared", app._pending_restart is False)
 settings_dlg().accept()
 
 # ── Restart commits (apply + save); stub restart() to avoid relaunch ─────────
-app.restart = lambda **k: None
+# The stub still runs the commit restart() hands over — it applies the staged
+# values only after its "Close anyway?" question (K-167).
+app.restart = lambda commit=None, **k: commit and commit()
 app.show_settings()
 dlg = settings_dlg()
 next(b for b in dlg.findChildren(QPushButton) if b.text() == "+").click()   # scale → 1.1

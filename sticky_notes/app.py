@@ -18,7 +18,7 @@ from PyQt6.QtGui import QFont, QFontDatabase, QPixmapCache, QDesktopServices
 from PyQt6 import sip
 
 from .config import (
-    DATA_DIR, SETTINGS_FILE, APP_VERSION,
+    DATA_DIR, DATA_FILE, TRASH_FILE, ARCHIVE_FILE, SETTINGS_FILE, APP_VERSION,
     ACTIVE_LIMIT, ARCHIVE_LIMIT, TRASH_LIMIT, DONATE_URL, GITHUB_URL,
 )
 from .icons import create_tray_icon, checkmark_png_path, about_icon_pixmap, coffee_button_icon
@@ -108,6 +108,8 @@ class StickyNotesApp(StorageMixin, SettingsMixin, TrayMixin, QApplication):
         self._notes_load_failed = False         # suppress the welcome note if notes couldn't load
         self._failed_writes: set = set()        # data files whose last write failed (K-118: warn once)
         self._save_warnings: list = []          # open "Saving failed" boxes (kept alive)
+        self._unsaved_sig: dict = {}            # file → signature of what failed to be written
+        self._warn_closed: dict = {}            # file → (closed at, that signature): O-69 reminder
         self._manager = None
         self._search_palette = None
         self._open_windows: list = []           # non-modal top-level dialogs (settings/about)
@@ -156,11 +158,25 @@ class StickyNotesApp(StorageMixin, SettingsMixin, TrayMixin, QApplication):
         self._global_save_timer.setInterval(1000)
         self._global_save_timer.timeout.connect(self._do_save)
 
+        # Debounced settings write (opacity slider driven by keys/wheel). Owned by
+        # the APP, not the Settings dialog: closing Settings destroyed a dialog-owned
+        # timer before it fired, and the change was never saved (review 2026-12 K-161).
+        self._settings_save_timer = QTimer(self)
+        self._settings_save_timer.setSingleShot(True)
+        self._settings_save_timer.setInterval(250)
+        self._settings_save_timer.timeout.connect(self._save_backup_settings)
+
         # Periodic autosave — safety net in case of crash
         self._autosave_timer = QTimer(self)
         self._autosave_timer.setInterval(30000)
         self._autosave_timer.timeout.connect(self._do_save)
         self._autosave_timer.start()
+
+        # Every way out of the event loop writes what is still only scheduled —
+        # not just Quit/Restart/SIGTERM (which flush first, in quit_app/restart).
+        # At a GNOME logout the session manager makes Qt call quit() itself,
+        # bypassing quit_app (measured, review 2026-12 O-63/O-66).
+        self.aboutToQuit.connect(self._flush_to_disk)
 
         signal.signal(signal.SIGTERM, self._handle_signal)
         signal.signal(signal.SIGINT,  self._handle_signal)
@@ -238,7 +254,9 @@ class StickyNotesApp(StorageMixin, SettingsMixin, TrayMixin, QApplication):
             QTimer.singleShot(0, self.show_settings)
 
     def _handle_signal(self, signum, frame):
-        QTimer.singleShot(0, self.quit_app)
+        # SIGTERM / SIGINT (logout, kill, Ctrl+C): nobody to ask — never the
+        # unsaved-changes question of quit_app (O-67).
+        QTimer.singleShot(0, self._quit_now)
 
     # ── Tray ──────────────────────────────────────────────────────────────────
     def create_new_note(self, content: str = "", color: str = None, color_dark: str = None, width: int = None, height: int = None, origin: "StickyNote" = None) -> "StickyNote":
@@ -277,6 +295,12 @@ class StickyNotesApp(StorageMixin, SettingsMixin, TrayMixin, QApplication):
         note.move(cx, cy)
         note.show()
         self._bring_to_front(note)
+        # Made while a tray raise is on (hotkey, "+", tray New Note): it joins
+        # that raise — picking it drops the others, picking another drops it.
+        # Left out, the new and the old note both stayed up until a click on
+        # another app (user report 2026-12-11, option A).
+        if self._tray_raised:
+            self._tray_raised.append(note)
         # A user-created note IS meant to be typed into right away. Notes no
         # longer auto-focus on activation (that caused a spurious caret at login),
         # so ask for it explicitly here — this path is only ever user-initiated
@@ -312,7 +336,14 @@ class StickyNotesApp(StorageMixin, SettingsMixin, TrayMixin, QApplication):
 
     def _close_note_widget(self, note):
         """Tear down a live note widget (hide, stop its timers, schedule Qt
-        destruction). Shared by the Trash and Archive paths."""
+        destruction). Shared by the Trash and Archive paths.
+        Its Rename/Reminder dialogs close too: Rename opened from the Manager is
+        the Manager's child, so it would outlive the note — and "Save" would
+        write to a dead widget (review 2026-12 K-163)."""
+        for attr in ("_rename_dlg", "_reminder_dlg"):
+            dlg = getattr(note, attr, None)
+            if dlg is not None and not sip.isdeleted(dlg):
+                dlg.close()
         note.hide()
         note.stop_timers()      # all six — see StickyNote.stop_timers
         note.deleteLater()
@@ -693,7 +724,11 @@ class StickyNotesApp(StorageMixin, SettingsMixin, TrayMixin, QApplication):
         """Send one note to the bottom of the stack (behind every app window)
         and make it unfocusable, so GNOME's focus hand-off on minimize skips it
         (see x11.set_focusable). It becomes focusable again on a click on it,
-        on _bring_to_front and when its reminder fires."""
+        on _bring_to_front and when its reminder fires.
+        A pinned note stays on top: never dropped (a copy of a pinned note,
+        made during a raise, joins it and is pinned right after)."""
+        if note._pinned:
+            return
         try:
             wid = int(note.winId())
             if not x11.restack_below(wid):
@@ -986,7 +1021,7 @@ X-GNOME-Autostart-enabled=true
         """True if any snap mode is on — notes only run snap logic when it is."""
         return self._snap_to_grid or self._snap_to_notes or self._snap_size
 
-    def restart(self, reopen_settings: bool = False):
+    def restart(self, reopen_settings: bool = False, commit=None):
         """Relaunch the app to apply settings that only take effect at startup
         (UI scale, language). Spawns a detached watcher that waits for THIS
         process to fully exit — which releases the single-instance D-Bus name —
@@ -996,9 +1031,16 @@ X-GNOME-Autostart-enabled=true
 
         reopen_settings: pass --open-settings to the new instance so it reopens
         the Settings window — used by the Settings 'Restart now' button so the
-        user lands back where they were and sees the change applied."""
+        user lands back where they were and sees the change applied.
+
+        commit: applied only once the restart is certain — after the O-67
+        question, so "No" leaves the staged settings unapplied (K-167)."""
         self._save_backup_settings()
-        self.save_notes()
+        self._flush_to_disk()
+        if not self._confirm_close_unsaved():
+            return                       # the user stays — nothing relaunched
+        if commit is not None:
+            commit()
         try:
             pid = os.getpid()
             py = sys.executable
@@ -1059,14 +1101,18 @@ X-GNOME-Autostart-enabled=true
         """Commit the staged restart-only settings (scale/language), then restart.
         These are staged rather than applied live: scale needs a fresh
         QT_SCALE_FACTOR and language is bound at startup, so both take effect only
-        on the relaunch. Closing Settings instead discards them (never saved)."""
-        if self._pending_ui_scale is not None:
-            self._ui_scale = self._pending_ui_scale
-        if self._pending_language is not None:
-            self._language = self._pending_language
-            set_language(self._language)
-        self._save_backup_settings()
-        self.restart(reopen_settings=True)
+        on the relaunch. Closing Settings instead discards them (never saved).
+        Committed only after restart()'s "Close anyway?" (O-67): committed
+        before it, "No" left the app half in the new language and Settings no
+        longer discarded the change (review 2026-12 K-167)."""
+        def commit():
+            if self._pending_ui_scale is not None:
+                self._ui_scale = self._pending_ui_scale
+            if self._pending_language is not None:
+                self._language = self._pending_language
+                set_language(self._language)
+            self._save_backup_settings()
+        self.restart(reopen_settings=True, commit=commit)
 
     def show_settings(self):
         if self._raise_if_open(tr("Settings")):
@@ -1455,7 +1501,15 @@ X-GNOME-Autostart-enabled=true
         font_row.addWidget(_ff_lbl)
         font_row.addStretch()
 
-        font_btn = QPushButton(self._default_font_family)
+        # A family picked but not yet applied lives on the dialog, so a live
+        # retheme (which rebuilds this content) keeps showing it (K-164).
+        _staged = getattr(dlg, "_staged_font", None) or self._default_font_family
+        # Same for the typed-but-unapplied size / note size / backup interval:
+        # kept on the dialog, so closing Settings still discards them (K-166).
+        if not hasattr(dlg, "_staged_vals"):
+            dlg._staged_vals = {}
+        _staged_vals = dlg._staged_vals
+        font_btn = QPushButton(_staged)
         font_btn.setFixedWidth(200)
         font_btn.setStyleSheet(f"""
             QPushButton {{ background: {UI.SURFACE}; border: 1px solid {UI.BORDER};
@@ -1464,7 +1518,7 @@ X-GNOME-Autostart-enabled=true
             QPushButton:hover {{ border-color: {UI.ACCENT}; }}
         """)
         # Track selected font in a mutable container so closures can update it
-        selected_font = [self._default_font_family]
+        selected_font = [_staged]
 
         def choose_font():
             picker = QDialog(dlg)
@@ -1526,6 +1580,7 @@ X-GNOME-Autostart-enabled=true
             def confirm():
                 if lst.currentItem():
                     selected_font[0] = lst.currentItem().text()
+                    dlg._staged_font = selected_font[0]
                     font_btn.setText(selected_font[0])
                 picker.accept()
 
@@ -1561,7 +1616,9 @@ X-GNOME-Autostart-enabled=true
         size_row.addStretch()
         size_spin = QSpinBox()
         size_spin.setRange(8, 72)
-        size_spin.setValue(self._default_font_size)
+        size_spin.setValue(_staged_vals.get("font_size", self._default_font_size))
+        size_spin.valueChanged.connect(
+            lambda v: _staged_vals.__setitem__("font_size", v))
         size_spin.setFixedWidth(80)
         size_spin.setStyleSheet(f"""
             QSpinBox {{ border: 1px solid {UI.BORDER}; border-radius: 6px;
@@ -1604,7 +1661,9 @@ X-GNOME-Autostart-enabled=true
         width_spin = QSpinBox()
         width_spin.setRange(240, 1200)
         width_spin.setSingleStep(1)
-        width_spin.setValue(self._default_note_width)
+        width_spin.setValue(_staged_vals.get("width", self._default_note_width))
+        width_spin.valueChanged.connect(
+            lambda v: _staged_vals.__setitem__("width", v))
         width_spin.setStyleSheet(size_spin.styleSheet())
         dim_row.addWidget(width_spin)
         dim_row.addSpacing(18)
@@ -1614,7 +1673,9 @@ X-GNOME-Autostart-enabled=true
         height_spin = QSpinBox()
         height_spin.setRange(168, 1000)
         height_spin.setSingleStep(1)
-        height_spin.setValue(self._default_note_height)
+        height_spin.setValue(_staged_vals.get("height", self._default_note_height))
+        height_spin.valueChanged.connect(
+            lambda v: _staged_vals.__setitem__("height", v))
         height_spin.setStyleSheet(size_spin.styleSheet())
         dim_row.addWidget(height_spin)
         dim_row.addStretch()
@@ -1885,15 +1946,11 @@ X-GNOME-Autostart-enabled=true
         op_val = QLabel(f"{self._note_opacity}%")
         op_val.setStyleSheet(UI.VALUE_STYLE)
         op_val.setFixedWidth(48)
-        _op_save = QTimer(dlg)               # debounce disk writes while dragging
-        _op_save.setSingleShot(True)
-        _op_save.timeout.connect(self._save_backup_settings)
-
         def on_opacity(v):
             self._note_opacity = v
             op_val.setText(f"{v}%")
             self._apply_note_opacity()       # live repaint of every open note
-            _op_save.start(250)
+            self._settings_save_timer.start()   # debounce disk writes (keys/wheel)
         op_slider.valueChanged.connect(on_opacity)   # connected AFTER setValue,
         op_slider.sliderReleased.connect(self._save_backup_settings)  # so opening
         op_row.addWidget(op_slider)          # Settings doesn't re-fire it
@@ -1976,10 +2033,14 @@ X-GNOME-Autostart-enabled=true
             (tr("12 hours"), 720),  (tr("24 hours"), 1440),
             (tr("Disabled"), 0),
         ]
+        _interval = _staged_vals.get("interval", self._backup_interval_minutes)
         for label, minutes in intervals:
             interval_combo.addItem(label, minutes)
-            if minutes == self._backup_interval_minutes:
+            if minutes == _interval:
                 interval_combo.setCurrentText(label)
+        interval_combo.currentIndexChanged.connect(
+            lambda _i: _staged_vals.__setitem__(
+                "interval", interval_combo.currentData()))
 
         btn_save_interval = QPushButton(tr("Save"))
         btn_save_interval.setStyleSheet(_btn_primary())
@@ -2065,7 +2126,20 @@ X-GNOME-Autostart-enabled=true
 
         tabs.setCurrentIndex(active_tab)
         dlg._tabs = tabs
-        dlg._retheme = lambda: self._build_settings_content(dlg, dlg._tabs.currentIndex())
+        def _retheme_settings():
+            # A dialog opened from Settings (the font picker) runs its own loop
+            # and writes back into THIS content when it closes; rebuilding under
+            # it deleted the button its "Select" updates — Select died and the
+            # choice was lost (review 2026-12 K-164). Rebuild once it has closed.
+            modal = QApplication.activeModalWidget()
+            p = modal.parent() if modal is not None else None
+            while p is not None and p is not dlg:
+                p = p.parent()
+            if p is dlg:
+                QTimer.singleShot(200, lambda: self._run_if_alive(dlg, dlg._retheme))
+                return
+            self._build_settings_content(dlg, dlg._tabs.currentIndex())
+        dlg._retheme = _retheme_settings
         refocus = getattr(dlg, "_refocus", None)
         dlg._refocus = None
         if refocus is not None:
@@ -2384,9 +2458,51 @@ X-GNOME-Autostart-enabled=true
         except Exception:
             pass
 
-    def quit_app(self):
+    def _flush_to_disk(self):
+        """Write everything NOW — the app is about to leave its event loop, so a
+        save that is only scheduled (save_notes, 1 s) would never run. Shared by
+        Quit and Restart; Restart used to only schedule it and lost the last
+        ~1.6 s of typing (review 2026-12 K-160)."""
         self._global_save_timer.stop()
         self._do_save()
         self._save_trash_notes()
         self._save_archived_notes()
+        if self._settings_save_timer.isActive():   # a debounced settings write (K-161)
+            self._settings_save_timer.stop()
+            self._save_backup_settings()
+
+    def _confirm_close_unsaved(self) -> bool:
+        """After a flush: True if closing is fine — everything was written, or
+        the user chose to close anyway. While the notes can't be written, the
+        K-118 warning says the latest changes exist only in the open notes; Quit
+        and Restart used to close regardless and lose them without a word, and
+        a failure that began on the quit's own save was never even shown
+        (review 2026-12 O-67). Asked only on the user's own Quit/Restart."""
+        if not (self._failed_writes & {DATA_FILE, TRASH_FILE, ARCHIVE_FILE}):
+            return True
+        # The once-only warning says the same; this question replaces it.
+        for w in list(self._save_warnings):
+            w.close()
+        msg = QMessageBox()
+        msg.setIcon(QMessageBox.Icon.Warning)
+        msg.setWindowTitle(tr("Saving failed"))
+        msg.setText(tr("Your latest changes could not be saved. Close Sticky Notes anyway?"))
+        msg.setInformativeText(tr("If you continue, those changes are lost. Free up disk space "
+                                  "or check that the folder can be written to, then try again."))
+        msg.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+        msg.setDefaultButton(QMessageBox.StandardButton.No)
+        translate_yes_no(msg)
+        choice = msg.exec()
+        msg.deleteLater()
+        return choice == QMessageBox.StandardButton.Yes
+
+    def _quit_now(self):
+        """Save and quit without asking — SIGTERM/SIGINT."""
+        self._flush_to_disk()
         self.quit()
+
+    def quit_app(self):
+        """Tray / menu Quit: save, and if that failed, ask first (O-67)."""
+        self._flush_to_disk()
+        if self._confirm_close_unsaved():
+            self.quit()

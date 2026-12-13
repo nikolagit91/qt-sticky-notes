@@ -68,14 +68,14 @@ check("okidanje skida hidden flag", note._hidden is False)
 
 # ── snooze pomice ~10 min ────────────────────────────────────────────────────
 before = time.time()
-app._reminders._on_action(note, "snooze")
+app._reminders._on_action(note.note_id, "snooze")
 check("snooze postavlja novi reminder", note._reminder is not None)
 check("snooze je ~+600 s", abs(note._reminder - (before + rem._SNOOZE_SECONDS)) < 5)
 # Vrijednost se mora usporediti s onom PRIJE poziva. "is not None" je ovdje
 # vec bilo istinito od snoozea iznad, pa je tvrdnja mjerila zateceno stanje i
 # prolazila bi i da nepoznata akcija postavi neki drugi reminder (izmjereno).
 _prev = note._reminder
-app._reminders._on_action(note, "nesto")
+app._reminders._on_action(note.note_id, "nesto")
 check("nepoznata akcija ne dira reminder", note._reminder == _prev)
 
 print(f"\n{len(fails)} FAIL" if fails else "\nALL PASS")

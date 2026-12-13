@@ -10,6 +10,7 @@ import os
 import re
 import json
 import shutil
+import time
 import uuid
 import datetime
 
@@ -33,6 +34,25 @@ _BACKUP_TS_FMT = "%Y-%m-%d_%H-%M-%S"
 # Half of a surrogate pair ("half an emoji") — Python keeps it in a str, but
 # UTF-8 cannot encode it.
 _LONE_SURROGATE = re.compile("[\ud800-\udfff]")
+# While saving keeps failing, a closed "Saving failed" warning comes back after
+# this long — but only if something changed since it was closed (O-69).
+SAVE_REMIND_SECONDS = 300
+_clock = time.monotonic          # the tests fake it
+
+
+class _WarningBox(QMessageBox):
+    """Non-modal warning that Enter never closes (O-69). It pops up while the
+    user types and takes the keyboard, so the next Enter "clicked" OK and it
+    was gone unread. Making OK not the default is not enough: QDialogButtonBox
+    makes it the default again on EVERY Show event — including the one the
+    window manager sends when it maps the window (measured on xcb,
+    p1/o69/probe_xcb_default.log), and again on a workspace switch."""
+
+    def keyPressEvent(self, event):
+        if event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
+            event.accept()
+            return
+        super().keyPressEvent(event)
 
 
 def _write_json(path, data):
@@ -99,7 +119,7 @@ class StorageMixin:
                 self._maybe_backup()
         except Exception as e:
             print(f"[save] error: {e}")
-            self._write_failed(DATA_FILE, e)
+            self._write_failed(DATA_FILE, e, data)
 
     def _write_export(self, note_dicts, default_name, parent):
         """Shared writer for every export action: pick a path, dump the given
@@ -492,8 +512,9 @@ class StorageMixin:
         """Tear down live note widgets and reload notes/trash/archive from disk."""
         for n in list(self.notes.values()):
             try:
-                n.hide()
-                n.deleteLater()
+                # Same teardown as Trash/Archive: timers stopped and the note's
+                # dialogs closed, not just hidden (review 2026-12 O-62).
+                self._close_note_widget(n)
             except RuntimeError:
                 pass
         self.notes.clear()
@@ -612,7 +633,7 @@ class StorageMixin:
             self._write_ok(TRASH_FILE)
         except Exception as e:
             print(f"[save trash] error: {e}")
-            self._write_failed(TRASH_FILE, e)
+            self._write_failed(TRASH_FILE, e, self.trash_notes)
 
     def _load_trash_notes(self):
         data, _ = self._read_json_list(TRASH_FILE, "trash")
@@ -624,7 +645,7 @@ class StorageMixin:
             self._write_ok(ARCHIVE_FILE)
         except Exception as e:
             print(f"[save archive] error: {e}")
-            self._write_failed(ARCHIVE_FILE, e)
+            self._write_failed(ARCHIVE_FILE, e, self.archived_notes)
 
     def _load_archived_notes(self):
         data, _ = self._read_json_list(ARCHIVE_FILE, "archive")
@@ -632,15 +653,27 @@ class StorageMixin:
 
     def _write_ok(self, path):
         self._failed_writes.discard(path)
+        self._unsaved_sig.pop(path, None)
+        self._warn_closed.pop(path, None)
 
-    def _write_failed(self, path, err):
+    def _write_failed(self, path, err, data=None):
         """A data file could not be written (disk full, folder not writable…).
         This used to be only a line on stderr, and every change after it was
         lost at quit without a word (review 2026-12 K-118). Warn ONCE per file
         while it keeps failing — the save timer retries every second — and
         again only if it fails anew after a successful write. Non-modal, so the
         retries keep running; the previous file on disk stays intact (.tmp +
-        os.replace)."""
+        os.replace).
+        Once closed, the warning comes back (O-69) when SAVE_REMIND_SECONDS
+        have passed AND what fails to be written is no longer what it was when
+        the box was closed: new work is going nowhere. The 30 s autosave
+        retries the same content, so an unchanged state never nags."""
+        sig = hash(json.dumps(data, ensure_ascii=False, sort_keys=True, default=str))
+        self._unsaved_sig[path] = sig
+        closed = self._warn_closed.get(path)
+        if closed is not None and _clock() - closed[0] >= SAVE_REMIND_SECONDS \
+                and sig != closed[1]:
+            self._failed_writes.discard(path)     # → _warn_once shows it again
         self._warn_once(path, tr("Saving failed"),
             tr('Your changes could not be saved to "{name}".').format(
                 name=os.path.basename(path)),
@@ -663,19 +696,32 @@ class StorageMixin:
         if key in self._failed_writes:
             return
         self._failed_writes.add(key)
-        msg = QMessageBox()
+        msg = _WarningBox()
         msg.setIcon(QMessageBox.Icon.Warning)
         msg.setWindowTitle(title)
         msg.setText(text)
         msg.setInformativeText(info)
         msg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         msg.setModal(False)
+        # Only a click on OK — or Esc — closes it (O-69): Enter is dropped by
+        # _WarningBox; OK never takes focus, so Space can't press it either.
+        msg.setStandardButtons(QMessageBox.StandardButton.Ok)
+        ok = msg.button(QMessageBox.StandardButton.Ok)
+        ok.setAutoDefault(False)
+        ok.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        msg.setEscapeButton(ok)
         # A parentless box with no Python reference is destroyed as soon as
         # this returns — keep it until the user closes it.
         self._save_warnings.append(msg)
-        msg.finished.connect(lambda *_: self._save_warnings.remove(msg)
-                             if msg in self._save_warnings else None)
+        self._warn_closed.pop(key, None)
+        msg.finished.connect(lambda *_: self._save_warning_closed(key, msg))
         msg.show()
+
+    def _save_warning_closed(self, key, msg):
+        if msg in self._save_warnings:
+            self._save_warnings.remove(msg)
+        if key in self._failed_writes:            # still failing: remember for O-69
+            self._warn_closed[key] = (_clock(), self._unsaved_sig.get(key))
 
     def _report_storage_alerts(self):
         """Show a single warning summarising any corrupt-file recovery from

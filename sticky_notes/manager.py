@@ -390,6 +390,7 @@ class NotesManager(QWidget):
         else:
             point = row.mapToGlobal(QPoint(14, row.height() - 2))
         chosen = menu.exec(point)
+        menu.deleteLater()      # freed once closed — `chosen` stays valid until then (K-168)
         if act_rename is not None and chosen is act_rename:
             note._open_rename_dialog(parent=self)   # keep the note where it is
         elif chosen is act_export:

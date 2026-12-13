@@ -92,7 +92,9 @@ class ReminderScheduler:
         sent = self._notifier.send(
             title, body,
             actions=[("snooze", tr("Snooze 10 min"))],
-            on_action=lambda key, n=note: self._on_action(n, key),
+            # By id, not the widget: the note may be archived/trashed and even
+            # restored (a NEW widget) before the button is clicked (K-162).
+            on_action=lambda key, nid=note.note_id: self._on_action(nid, key),
         )
         if sent is None:
             # No notification daemon — fall back to a tray balloon if we have one.
@@ -103,7 +105,10 @@ class ReminderScheduler:
                 except Exception:
                     pass
 
-    def _on_action(self, note, key):
+    def _on_action(self, note_id, key):
+        note = self._app.notes.get(note_id)
+        if note is None:
+            return          # put away (Trash/Archive) since the notification fired
         # Firing consumed the reminder, so one still pending was set AFTER this
         # notification (GNOME keeps old ones in its list): Snooze must not
         # silently replace it — e.g. tomorrow's turning into "in 10 min" (O-13).
