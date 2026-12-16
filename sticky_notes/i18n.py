@@ -281,6 +281,8 @@ _TRANSLATIONS = {
 
         # ---- settings dialog ----
         "Start automatically on login": "Automatisch bei der Anmeldung starten",
+        "Could not update the autostart entry in ~/.config/autostart/. Check that the folder can be written.":
+            "Der Autostart-Eintrag in ~/.config/autostart/ konnte nicht aktualisiert werden. Prüfen Sie, ob der Ordner beschreibbar ist.",
         "Creates an autostart entry in ~/.config/autostart/":
             "Erstellt einen Autostart-Eintrag in ~/.config/autostart/",
         "Requires GNOME (gsettings). Bind a shortcut manually instead.":
@@ -358,8 +360,8 @@ _TRANSLATIONS = {
         "Snap to other notes": "An anderen Notizen einrasten",
         "Snap size to grid": "Größe am Raster einrasten",
         "Grid size": "Rastergröße",
-        "Notes snap when you drop them or finish resizing. Snap to grid and snap size to grid align a note's position and size to an invisible grid; snap to other notes lines edges up with nearby notes. The grid size below sets the spacing.":
-            "Notizen rasten ein, wenn du sie ablegst oder die Größenänderung beendest. Am Raster einrasten und Größe am Raster einrasten richten Position und Größe einer Notiz an einem unsichtbaren Raster aus; an anderen Notizen einrasten richtet Kanten an benachbarten Notizen aus. Die Rastergröße unten legt den Abstand fest.",
+        "Notes snap when you drop them or finish resizing. Snap to grid and snap size to grid align a note's position and size to an invisible grid; snap to other notes lines edges up with nearby notes. The grid size above sets the spacing.":
+            "Notizen rasten ein, wenn du sie ablegst oder die Größenänderung beendest. Am Raster einrasten und Größe am Raster einrasten richten Position und Größe einer Notiz an einem unsichtbaren Raster aus; an anderen Notizen einrasten richtet Kanten an benachbarten Notizen aus. Die Rastergröße oben legt den Abstand fest.",
 
         # ---- about dialog ----
         "About Sticky Notes": "Über Sticky Notes",
@@ -436,8 +438,8 @@ _TRANSLATIONS = {
         "until": "bis",
         "Auto switches to Dark between these times; the theme changes within a minute of each boundary. The tray's Toggle theme then lasts only until the next boundary.":
             "Automatisch wechselt zwischen diesen Zeiten auf Dunkel; das Design ändert sich innerhalb einer Minute nach jeder Grenze. „Design wechseln” im Tray gilt dann nur bis zur nächsten Grenze.",
-        "Sets the look of the app's windows, menus and notes. Switching to Dark gives every note without its own dark colour a dark default; each note keeps separate colours for Light and Dark, so switching back restores the light one. Notes and the main windows recolour instantly; a few helper windows (About, the shortcut list, search) update the next time you open them — no restart needed.":
-            "Legt das Aussehen der Fenster, Menüs und Notizen der App fest. Der Wechsel zu Dunkel gibt jeder Notiz ohne eigene dunkle Farbe eine dunkle Standardfarbe; jede Notiz behält getrennte Farben für Hell und Dunkel, sodass der Rückwechsel die helle wiederherstellt. Notizen und die Hauptfenster ändern sofort ihre Farbe; einige Hilfsfenster (Über, die Liste der Tastenkombinationen, Suche) aktualisieren sich beim nächsten Öffnen — kein Neustart nötig.",
+        "Sets the look of the app's windows, menus and notes. Switching to Dark gives every note without its own dark colour a dark default; each note keeps separate colours for Light and Dark, so switching back restores the light one. Notes and the main windows recolour instantly; a few helper windows (About, the shortcut list) update the next time you open them — no restart needed.":
+            "Legt das Aussehen der Fenster, Menüs und Notizen der App fest. Der Wechsel zu Dunkel gibt jeder Notiz ohne eigene dunkle Farbe eine dunkle Standardfarbe; jede Notiz behält getrennte Farben für Hell und Dunkel, sodass der Rückwechsel die helle wiederherstellt. Notizen und die Hauptfenster ändern sofort ihre Farbe; einige Hilfsfenster (Über, die Liste der Tastenkombinationen) aktualisieren sich beim nächsten Öffnen — kein Neustart nötig.",
 
         # ---- settings: tray scroll ----
         "Scroll the tray icon to bring notes to front":
@@ -685,6 +687,8 @@ _TRANSLATIONS = {
 
         # ---- settings dialog ----
         "Start automatically on login": "Iniciar automáticamente al iniciar sesión",
+        "Could not update the autostart entry in ~/.config/autostart/. Check that the folder can be written.":
+            "No se pudo actualizar la entrada de inicio automático en ~/.config/autostart/. Compruebe que se puede escribir en la carpeta.",
         "Creates an autostart entry in ~/.config/autostart/":
             "Crea una entrada de inicio automático en ~/.config/autostart/",
         "Requires GNOME (gsettings). Bind a shortcut manually instead.":
@@ -762,8 +766,8 @@ _TRANSLATIONS = {
         "Snap to other notes": "Ajustar a otras notas",
         "Snap size to grid": "Ajustar tamaño a la cuadrícula",
         "Grid size": "Tamaño de la cuadrícula",
-        "Notes snap when you drop them or finish resizing. Snap to grid and snap size to grid align a note's position and size to an invisible grid; snap to other notes lines edges up with nearby notes. The grid size below sets the spacing.":
-            "Las notas se ajustan al soltarlas o al terminar de cambiar su tamaño. Ajustar a la cuadrícula y ajustar tamaño a la cuadrícula alinean la posición y el tamaño de una nota a una cuadrícula invisible; ajustar a otras notas alinea los bordes con las notas cercanas. El tamaño de la cuadrícula de abajo define el espaciado.",
+        "Notes snap when you drop them or finish resizing. Snap to grid and snap size to grid align a note's position and size to an invisible grid; snap to other notes lines edges up with nearby notes. The grid size above sets the spacing.":
+            "Las notas se ajustan al soltarlas o al terminar de cambiar su tamaño. Ajustar a la cuadrícula y ajustar tamaño a la cuadrícula alinean la posición y el tamaño de una nota a una cuadrícula invisible; ajustar a otras notas alinea los bordes con las notas cercanas. El tamaño de la cuadrícula de arriba define el espaciado.",
 
         # ---- about dialog ----
         "About Sticky Notes": "Acerca de Sticky Notes",
@@ -841,8 +845,8 @@ _TRANSLATIONS = {
         "until": "hasta",
         "Auto switches to Dark between these times; the theme changes within a minute of each boundary. The tray's Toggle theme then lasts only until the next boundary.":
             "Automático cambia a Oscuro entre estas horas; el tema cambia dentro del minuto siguiente a cada límite. El «Cambiar tema» de la bandeja solo dura hasta el siguiente límite.",
-        "Sets the look of the app's windows, menus and notes. Switching to Dark gives every note without its own dark colour a dark default; each note keeps separate colours for Light and Dark, so switching back restores the light one. Notes and the main windows recolour instantly; a few helper windows (About, the shortcut list, search) update the next time you open them — no restart needed.":
-            "Define el aspecto de las ventanas, menús y notas de la aplicación. Cambiar a Oscuro asigna un color oscuro predeterminado a cada nota sin color oscuro propio; cada nota conserva colores separados para Claro y Oscuro, así que volver atrás restaura el claro. Las notas y las ventanas principales cambian de color al instante; algunas ventanas auxiliares (Acerca de, la lista de atajos, la búsqueda) se actualizan la próxima vez que se abren — sin necesidad de reiniciar.",
+        "Sets the look of the app's windows, menus and notes. Switching to Dark gives every note without its own dark colour a dark default; each note keeps separate colours for Light and Dark, so switching back restores the light one. Notes and the main windows recolour instantly; a few helper windows (About, the shortcut list) update the next time you open them — no restart needed.":
+            "Define el aspecto de las ventanas, menús y notas de la aplicación. Cambiar a Oscuro asigna un color oscuro predeterminado a cada nota sin color oscuro propio; cada nota conserva colores separados para Claro y Oscuro, así que volver atrás restaura el claro. Las notas y las ventanas principales cambian de color al instante; algunas ventanas auxiliares (Acerca de, la lista de atajos) se actualizan la próxima vez que se abren — sin necesidad de reiniciar.",
 
         # ---- settings: tray scroll ----
         "Scroll the tray icon to bring notes to front":
@@ -1064,6 +1068,8 @@ _TRANSLATIONS = {
         'You already have {} active notes — the maximum.\nArchive or delete one first.': "Vous avez déjà {} notes actives — le maximum.\nArchivez ou supprimez-en une d'abord.",
         'You already have {} active notes — the maximum.': 'Vous avez déjà {} notes actives — le maximum.',
         'Start automatically on login': 'Démarrer automatiquement à la connexion',
+        "Could not update the autostart entry in ~/.config/autostart/. Check that the folder can be written.":
+            "Impossible de mettre à jour l'entrée de démarrage automatique dans ~/.config/autostart/. Vérifiez que le dossier est accessible en écriture.",
         'Creates an autostart entry in ~/.config/autostart/': 'Crée une entrée de démarrage automatique dans ~/.config/autostart/',
         'Requires GNOME (gsettings). Bind a shortcut manually instead.': 'Nécessite GNOME (gsettings). Définissez plutôt un raccourci manuellement.',
         'Global shortcut for new note': 'Raccourci global pour une nouvelle note',
@@ -1126,7 +1132,7 @@ _TRANSLATIONS = {
         'Snap to other notes': 'Aligner sur les autres notes',
         'Snap size to grid': 'Aligner la taille sur la grille',
         'Grid size': 'Taille de la grille',
-        "Notes snap when you drop them or finish resizing. Snap to grid and snap size to grid align a note's position and size to an invisible grid; snap to other notes lines edges up with nearby notes. The grid size below sets the spacing.": "Les notes s'alignent lorsque vous les déposez ou terminez leur redimensionnement. Aligner sur la grille et aligner la taille sur la grille alignent la position et la taille d'une note sur une grille invisible ; aligner sur les autres notes fait correspondre les bords avec les notes voisines. La taille de la grille ci-dessous définit l'espacement.",
+        "Notes snap when you drop them or finish resizing. Snap to grid and snap size to grid align a note's position and size to an invisible grid; snap to other notes lines edges up with nearby notes. The grid size above sets the spacing.": "Les notes s'alignent lorsque vous les déposez ou terminez leur redimensionnement. Aligner sur la grille et aligner la taille sur la grille alignent la position et la taille d'une note sur une grille invisible ; aligner sur les autres notes fait correspondre les bords avec les notes voisines. La taille de la grille ci-dessus définit l'espacement.",
         'About Sticky Notes': 'À propos de Sticky Notes',
         'Version {}': 'Version {}',
         'A lightweight sticky notes application\nfor Ubuntu desktop.\n\nBuilt with Python & PyQt6':
@@ -1172,7 +1178,7 @@ _TRANSLATIONS = {
         'Dark from': 'Sombre à partir de',
         'until': "jusqu'à",
         "Auto switches to Dark between these times; the theme changes within a minute of each boundary. The tray's Toggle theme then lasts only until the next boundary.": "Automatique passe au thème Sombre entre ces horaires ; le thème change dans la minute suivant chaque limite. Le « Changer de thème » de la zone de notification ne dure alors que jusqu'à la limite suivante.",
-        "Sets the look of the app's windows, menus and notes. Switching to Dark gives every note without its own dark colour a dark default; each note keeps separate colours for Light and Dark, so switching back restores the light one. Notes and the main windows recolour instantly; a few helper windows (About, the shortcut list, search) update the next time you open them — no restart needed.": "Définit l'apparence des fenêtres, menus et notes de l'application. Passer au thème Sombre donne à chaque note sans couleur sombre propre une couleur sombre par défaut ; chaque note conserve des couleurs distinctes pour Clair et Sombre, donc revenir en arrière restaure la couleur claire. Les notes et les fenêtres principales changent de couleur instantanément ; quelques fenêtres auxiliaires (À propos, la liste des raccourcis, la recherche) se mettent à jour à la prochaine ouverture — aucun redémarrage requis.",
+        "Sets the look of the app's windows, menus and notes. Switching to Dark gives every note without its own dark colour a dark default; each note keeps separate colours for Light and Dark, so switching back restores the light one. Notes and the main windows recolour instantly; a few helper windows (About, the shortcut list) update the next time you open them — no restart needed.": "Définit l'apparence des fenêtres, menus et notes de l'application. Passer au thème Sombre donne à chaque note sans couleur sombre propre une couleur sombre par défaut ; chaque note conserve des couleurs distinctes pour Clair et Sombre, donc revenir en arrière restaure la couleur claire. Les notes et les fenêtres principales changent de couleur instantanément ; quelques fenêtres auxiliaires (À propos, la liste des raccourcis) se mettent à jour à la prochaine ouverture — aucun redémarrage requis.",
         'Scroll the tray icon to bring notes to front': "Défiler sur l'icône de la zone de notification pour amener les notes au premier plan",
         'Scroll up on the tray icon to raise your visible notes above other windows. Pinned notes are unaffected.': "Défilez vers le haut sur l'icône de la zone de notification pour faire passer vos notes visibles au-dessus des autres fenêtres. Les notes épinglées ne sont pas affectées.",
         'Backups': 'Sauvegardes',
@@ -1396,6 +1402,8 @@ _TRANSLATIONS = {
 
         # ---- settings dialog ----
         "Start automatically on login": "Automatski pokreni pri prijavi",
+        "Could not update the autostart entry in ~/.config/autostart/. Check that the folder can be written.":
+            "Stavka automatskog pokretanja u ~/.config/autostart/ nije se mogla ažurirati. Provjerite može li se pisati u mapu.",
         "Creates an autostart entry in ~/.config/autostart/":
             "Stvara stavku automatskog pokretanja u ~/.config/autostart/",
         "Requires GNOME (gsettings). Bind a shortcut manually instead.":
@@ -1473,8 +1481,8 @@ _TRANSLATIONS = {
         "Snap to other notes": "Prianjanje uz druge bilješke",
         "Snap size to grid": "Prianjanje veličine uz mrežu",
         "Grid size": "Veličina mreže",
-        "Notes snap when you drop them or finish resizing. Snap to grid and snap size to grid align a note's position and size to an invisible grid; snap to other notes lines edges up with nearby notes. The grid size below sets the spacing.":
-            "Bilješke prianjaju kad ih pustite ili završite promjenu veličine. Prianjanje uz mrežu i prianjanje veličine uz mrežu poravnavaju položaj i veličinu bilješke uz nevidljivu mrežu; prianjanje uz druge bilješke poravnava rubove sa susjednim bilješkama. Veličina mreže ispod određuje razmak.",
+        "Notes snap when you drop them or finish resizing. Snap to grid and snap size to grid align a note's position and size to an invisible grid; snap to other notes lines edges up with nearby notes. The grid size above sets the spacing.":
+            "Bilješke prianjaju kad ih pustite ili završite promjenu veličine. Prianjanje uz mrežu i prianjanje veličine uz mrežu poravnavaju položaj i veličinu bilješke uz nevidljivu mrežu; prianjanje uz druge bilješke poravnava rubove sa susjednim bilješkama. Veličina mreže iznad određuje razmak.",
 
         # ---- about dialog ----
         "About Sticky Notes": "O programu Sticky Notes",
@@ -1545,8 +1553,8 @@ _TRANSLATIONS = {
         "until": "do",
         "Auto switches to Dark between these times; the theme changes within a minute of each boundary. The tray's Toggle theme then lasts only until the next boundary.":
             "Automatski prelazi na tamnu između ovih vremena; tema se mijenja unutar minute od svake granice. „Prebaci temu” iz trake tada vrijedi samo do iduće granice.",
-        "Sets the look of the app's windows, menus and notes. Switching to Dark gives every note without its own dark colour a dark default; each note keeps separate colours for Light and Dark, so switching back restores the light one. Notes and the main windows recolour instantly; a few helper windows (About, the shortcut list, search) update the next time you open them — no restart needed.":
-            "Postavlja izgled prozora, izbornika i bilješki aplikacije. Prebacivanje na Tamnu daje svakoj bilješci bez vlastite tamne boje zadanu tamnu boju; svaka bilješka pamti zasebne boje za Svijetlu i Tamnu, pa povratak vraća svijetlu. Bilješke i glavni prozori preboje se odmah; nekoliko pomoćnih prozora (O programu, popis prečaca, pretraga) osvježi se kad ih idući put otvorite — bez ponovnog pokretanja.",
+        "Sets the look of the app's windows, menus and notes. Switching to Dark gives every note without its own dark colour a dark default; each note keeps separate colours for Light and Dark, so switching back restores the light one. Notes and the main windows recolour instantly; a few helper windows (About, the shortcut list) update the next time you open them — no restart needed.":
+            "Postavlja izgled prozora, izbornika i bilješki aplikacije. Prebacivanje na Tamnu daje svakoj bilješci bez vlastite tamne boje zadanu tamnu boju; svaka bilješka pamti zasebne boje za Svijetlu i Tamnu, pa povratak vraća svijetlu. Bilješke i glavni prozori preboje se odmah; nekoliko pomoćnih prozora (O programu, popis prečaca) osvježi se kad ih idući put otvorite — bez ponovnog pokretanja.",
 
         # ---- settings: tray scroll ----
         "Scroll the tray icon to bring notes to front":
@@ -1765,6 +1773,8 @@ _TRANSLATIONS = {
         'You already have {} active notes — the maximum.\nArchive or delete one first.': 'У вас уже есть {} активных заметок — это максимум.\nСначала архивируйте или удалите одну.',
         'You already have {} active notes — the maximum.': 'У вас уже есть {} активных заметок — это максимум.',
         'Start automatically on login': 'Запускать автоматически при входе',
+        "Could not update the autostart entry in ~/.config/autostart/. Check that the folder can be written.":
+            "Не удалось обновить запись автозапуска в ~/.config/autostart/. Проверьте, доступна ли папка для записи.",
         'Creates an autostart entry in ~/.config/autostart/': 'Создаёт запись автозапуска в ~/.config/autostart/',
         'Requires GNOME (gsettings). Bind a shortcut manually instead.': 'Требуется GNOME (gsettings). Вместо этого назначьте сочетание клавиш вручную.',
         'Global shortcut for new note': 'Глобальное сочетание клавиш для новой заметки',
@@ -1827,7 +1837,7 @@ _TRANSLATIONS = {
         'Snap to other notes': 'Привязка к другим заметкам',
         'Snap size to grid': 'Привязка размера к сетке',
         'Grid size': 'Размер сетки',
-        "Notes snap when you drop them or finish resizing. Snap to grid and snap size to grid align a note's position and size to an invisible grid; snap to other notes lines edges up with nearby notes. The grid size below sets the spacing.": 'Заметки привязываются при отпускании или после изменения размера. Привязка к сетке и привязка размера к сетке выравнивают положение и размер заметки по невидимой сетке; привязка к другим заметкам выравнивает края по соседним заметкам. Размер сетки ниже задаёт шаг.',
+        "Notes snap when you drop them or finish resizing. Snap to grid and snap size to grid align a note's position and size to an invisible grid; snap to other notes lines edges up with nearby notes. The grid size above sets the spacing.": 'Заметки привязываются при отпускании или после изменения размера. Привязка к сетке и привязка размера к сетке выравнивают положение и размер заметки по невидимой сетке; привязка к другим заметкам выравнивает края по соседним заметкам. Размер сетки выше задаёт шаг.',
         'About Sticky Notes': 'О программе Sticky Notes',
         'Version {}': 'Версия {}',
         'A lightweight sticky notes application\nfor Ubuntu desktop.\n\nBuilt with Python & PyQt6':
@@ -1873,7 +1883,7 @@ _TRANSLATIONS = {
         'Dark from': 'Тёмная с',
         'until': 'до',
         "Auto switches to Dark between these times; the theme changes within a minute of each boundary. The tray's Toggle theme then lasts only until the next boundary.": 'Автоматический режим переключается на тёмную тему между этими временами; тема меняется в течение минуты после каждой границы. Переключение темы из трея действует только до следующей границы.',
-        "Sets the look of the app's windows, menus and notes. Switching to Dark gives every note without its own dark colour a dark default; each note keeps separate colours for Light and Dark, so switching back restores the light one. Notes and the main windows recolour instantly; a few helper windows (About, the shortcut list, search) update the next time you open them — no restart needed.": 'Задаёт внешний вид окон, меню и заметок приложения. Переключение на тёмную тему даёт каждой заметке без собственного тёмного цвета тёмный цвет по умолчанию; каждая заметка хранит отдельные цвета для светлой и тёмной темы, поэтому обратное переключение восстанавливает светлый цвет. Заметки и главные окна перекрашиваются мгновенно; несколько вспомогательных окон (О программе, список сочетаний клавиш, поиск) обновляются при следующем открытии — перезапуск не требуется.',
+        "Sets the look of the app's windows, menus and notes. Switching to Dark gives every note without its own dark colour a dark default; each note keeps separate colours for Light and Dark, so switching back restores the light one. Notes and the main windows recolour instantly; a few helper windows (About, the shortcut list) update the next time you open them — no restart needed.": 'Задаёт внешний вид окон, меню и заметок приложения. Переключение на тёмную тему даёт каждой заметке без собственного тёмного цвета тёмный цвет по умолчанию; каждая заметка хранит отдельные цвета для светлой и тёмной темы, поэтому обратное переключение восстанавливает светлый цвет. Заметки и главные окна перекрашиваются мгновенно; несколько вспомогательных окон (О программе, список сочетаний клавиш) обновляются при следующем открытии — перезапуск не требуется.',
         'Scroll the tray icon to bring notes to front': 'Прокрутка на значке в трее выводит заметки на передний план',
         'Scroll up on the tray icon to raise your visible notes above other windows. Pinned notes are unaffected.': 'Прокрутите вверх на значке в трее, чтобы поднять видимые заметки над другими окнами. Закреплённые заметки не затрагиваются.',
         'Backups': 'Резервные копии',
@@ -2072,6 +2082,8 @@ _TRANSLATIONS = {
         'You already have {} active notes — the maximum.\nArchive or delete one first.': '你已经有 {} 条活动便签——已达上限。\n请先归档或删除一条。',
         'You already have {} active notes — the maximum.': '你已经有 {} 条活动便签——已达上限。',
         'Start automatically on login': '登录时自动启动',
+        "Could not update the autostart entry in ~/.config/autostart/. Check that the folder can be written.":
+            "无法更新 ~/.config/autostart/ 中的自动启动项。请检查该文件夹是否可写。",
         'Creates an autostart entry in ~/.config/autostart/': '在 ~/.config/autostart/ 中创建自动启动项',
         'Requires GNOME (gsettings). Bind a shortcut manually instead.': '需要 GNOME（gsettings）。请改为手动绑定快捷键。',
         'Global shortcut for new note': '新建便签的全局快捷键',
@@ -2134,7 +2146,7 @@ _TRANSLATIONS = {
         'Snap to other notes': '吸附到其他便签',
         'Snap size to grid': '尺寸吸附到网格',
         'Grid size': '网格大小',
-        "Notes snap when you drop them or finish resizing. Snap to grid and snap size to grid align a note's position and size to an invisible grid; snap to other notes lines edges up with nearby notes. The grid size below sets the spacing.": '释放便签或完成调整大小时会发生吸附。“吸附到网格”和“尺寸吸附到网格”会将便签的位置和大小对齐到隐形网格；“吸附到其他便签”会将边缘与附近的便签对齐。下方的网格大小用于设置间距。',
+        "Notes snap when you drop them or finish resizing. Snap to grid and snap size to grid align a note's position and size to an invisible grid; snap to other notes lines edges up with nearby notes. The grid size above sets the spacing.": '释放便签或完成调整大小时会发生吸附。“吸附到网格”和“尺寸吸附到网格”会将便签的位置和大小对齐到隐形网格；“吸附到其他便签”会将边缘与附近的便签对齐。上方的网格大小用于设置间距。',
         'About Sticky Notes': '关于 Sticky Notes',
         'Version {}': '版本 {}',
         'A lightweight sticky notes application\nfor Ubuntu desktop.\n\nBuilt with Python & PyQt6':
@@ -2180,7 +2192,7 @@ _TRANSLATIONS = {
         'Dark from': '深色开始于',
         'until': '至',
         "Auto switches to Dark between these times; the theme changes within a minute of each boundary. The tray's Toggle theme then lasts only until the next boundary.": '自动模式会在这段时间内切换为深色主题；主题会在每个边界时间的一分钟内变化。此后托盘的“切换主题”仅在下一个边界前有效。',
-        "Sets the look of the app's windows, menus and notes. Switching to Dark gives every note without its own dark colour a dark default; each note keeps separate colours for Light and Dark, so switching back restores the light one. Notes and the main windows recolour instantly; a few helper windows (About, the shortcut list, search) update the next time you open them — no restart needed.": '设置应用窗口、菜单和便签的外观。切换到深色主题时，没有自定义深色的便签会使用默认深色；每张便签会分别保存浅色和深色两种颜色，因此切换回来会恢复浅色。便签和主窗口会立即变色；少数辅助窗口（关于、快捷键列表、搜索）会在下次打开时更新——无需重启。',
+        "Sets the look of the app's windows, menus and notes. Switching to Dark gives every note without its own dark colour a dark default; each note keeps separate colours for Light and Dark, so switching back restores the light one. Notes and the main windows recolour instantly; a few helper windows (About, the shortcut list) update the next time you open them — no restart needed.": '设置应用窗口、菜单和便签的外观。切换到深色主题时，没有自定义深色的便签会使用默认深色；每张便签会分别保存浅色和深色两种颜色，因此切换回来会恢复浅色。便签和主窗口会立即变色；少数辅助窗口（关于、快捷键列表）会在下次打开时更新——无需重启。',
         'Scroll the tray icon to bring notes to front': '在托盘图标上滚动以将便签置于最前',
         'Scroll up on the tray icon to raise your visible notes above other windows. Pinned notes are unaffected.': '在托盘图标上向上滚动，可将可见便签提升到其他窗口之上。置顶便签不受影响。',
         'Backups': '备份',
@@ -2404,6 +2416,8 @@ _TRANSLATIONS = {
 
         # ---- settings dialog ----
         "Start automatically on login": "Iniciar automaticamente ao entrar",
+        "Could not update the autostart entry in ~/.config/autostart/. Check that the folder can be written.":
+            "Não foi possível atualizar a entrada de inicialização automática em ~/.config/autostart/. Verifique se a pasta pode ser gravada.",
         "Creates an autostart entry in ~/.config/autostart/":
             "Cria uma entrada de inicialização automática em ~/.config/autostart/",
         "Requires GNOME (gsettings). Bind a shortcut manually instead.":
@@ -2481,8 +2495,8 @@ _TRANSLATIONS = {
         "Snap to other notes": "Alinhar a outras notas",
         "Snap size to grid": "Alinhar tamanho à grade",
         "Grid size": "Tamanho da grade",
-        "Notes snap when you drop them or finish resizing. Snap to grid and snap size to grid align a note's position and size to an invisible grid; snap to other notes lines edges up with nearby notes. The grid size below sets the spacing.":
-            "As notas se alinham ao soltá-las ou ao terminar de redimensioná-las. Alinhar à grade e alinhar tamanho à grade ajustam a posição e o tamanho da nota a uma grade invisível; alinhar a outras notas alinha as bordas com notas próximas. O tamanho da grade abaixo define o espaçamento.",
+        "Notes snap when you drop them or finish resizing. Snap to grid and snap size to grid align a note's position and size to an invisible grid; snap to other notes lines edges up with nearby notes. The grid size above sets the spacing.":
+            "As notas se alinham ao soltá-las ou ao terminar de redimensioná-las. Alinhar à grade e alinhar tamanho à grade ajustam a posição e o tamanho da nota a uma grade invisível; alinhar a outras notas alinha as bordas com notas próximas. O tamanho da grade acima define o espaçamento.",
 
         # ---- about dialog ----
         "About Sticky Notes": "Sobre o Sticky Notes",
@@ -2549,8 +2563,8 @@ _TRANSLATIONS = {
         "until": "até",
         "Auto switches to Dark between these times; the theme changes within a minute of each boundary. The tray's Toggle theme then lasts only until the next boundary.":
             "O modo automático muda para escuro entre esses horários; o tema muda em até um minuto de cada limite. O alternar tema da bandeja então dura apenas até o próximo limite.",
-        "Sets the look of the app's windows, menus and notes. Switching to Dark gives every note without its own dark colour a dark default; each note keeps separate colours for Light and Dark, so switching back restores the light one. Notes and the main windows recolour instantly; a few helper windows (About, the shortcut list, search) update the next time you open them — no restart needed.":
-            "Define a aparência das janelas, menus e notas do aplicativo. Mudar para escuro dá a cada nota sem cor escura própria uma cor escura padrão; cada nota mantém cores separadas para claro e escuro, então voltar restaura a clara. As notas e as janelas principais mudam de cor instantaneamente; algumas janelas auxiliares (Sobre, lista de atalhos, busca) são atualizadas na próxima vez que você as abrir — sem necessidade de reiniciar.",
+        "Sets the look of the app's windows, menus and notes. Switching to Dark gives every note without its own dark colour a dark default; each note keeps separate colours for Light and Dark, so switching back restores the light one. Notes and the main windows recolour instantly; a few helper windows (About, the shortcut list) update the next time you open them — no restart needed.":
+            "Define a aparência das janelas, menus e notas do aplicativo. Mudar para escuro dá a cada nota sem cor escura própria uma cor escura padrão; cada nota mantém cores separadas para claro e escuro, então voltar restaura a clara. As notas e as janelas principais mudam de cor instantaneamente; algumas janelas auxiliares (Sobre, lista de atalhos) são atualizadas na próxima vez que você as abrir — sem necessidade de reiniciar.",
 
         # ---- settings: tray scroll ----
         "Scroll the tray icon to bring notes to front":
@@ -2793,6 +2807,8 @@ _TRANSLATIONS = {
 
         # ---- settings dialog ----
         "Start automatically on login": "Avvia automaticamente all'accesso",
+        "Could not update the autostart entry in ~/.config/autostart/. Check that the folder can be written.":
+            "Impossibile aggiornare la voce di avvio automatico in ~/.config/autostart/. Verifica che la cartella sia scrivibile.",
         "Creates an autostart entry in ~/.config/autostart/":
             "Crea una voce di avvio automatico in ~/.config/autostart/",
         "Requires GNOME (gsettings). Bind a shortcut manually instead.":
@@ -2870,8 +2886,8 @@ _TRANSLATIONS = {
         "Snap to other notes": "Aggancia alle altre note",
         "Snap size to grid": "Aggancia dimensione alla griglia",
         "Grid size": "Dimensione griglia",
-        "Notes snap when you drop them or finish resizing. Snap to grid and snap size to grid align a note's position and size to an invisible grid; snap to other notes lines edges up with nearby notes. The grid size below sets the spacing.":
-            "Le note si agganciano quando le rilasci o finisci di ridimensionarle. Aggancia alla griglia e aggancia dimensione alla griglia allineano posizione e dimensione di una nota a una griglia invisibile; aggancia alle altre note allinea i bordi con le note vicine. La dimensione della griglia sotto imposta la spaziatura.",
+        "Notes snap when you drop them or finish resizing. Snap to grid and snap size to grid align a note's position and size to an invisible grid; snap to other notes lines edges up with nearby notes. The grid size above sets the spacing.":
+            "Le note si agganciano quando le rilasci o finisci di ridimensionarle. Aggancia alla griglia e aggancia dimensione alla griglia allineano posizione e dimensione di una nota a una griglia invisibile; aggancia alle altre note allinea i bordi con le note vicine. La dimensione della griglia sopra imposta la spaziatura.",
 
         # ---- about dialog ----
         "About Sticky Notes": "Informazioni su Sticky Notes",
@@ -2948,8 +2964,8 @@ _TRANSLATIONS = {
         "until": "alle",
         "Auto switches to Dark between these times; the theme changes within a minute of each boundary. The tray's Toggle theme then lasts only until the next boundary.":
             "Automatico passa allo scuro tra questi orari; il tema cambia entro un minuto da ogni limite. Il Cambia tema della barra vale allora solo fino al limite successivo.",
-        "Sets the look of the app's windows, menus and notes. Switching to Dark gives every note without its own dark colour a dark default; each note keeps separate colours for Light and Dark, so switching back restores the light one. Notes and the main windows recolour instantly; a few helper windows (About, the shortcut list, search) update the next time you open them — no restart needed.":
-            "Imposta l'aspetto di finestre, menu e note dell'applicazione. Passare allo scuro assegna un colore scuro predefinito a ogni nota priva di un proprio colore scuro; ogni nota mantiene colori separati per chiaro e scuro, quindi tornando indietro si ripristina quello chiaro. Le note e le finestre principali cambiano colore all'istante; alcune finestre secondarie (Informazioni, l'elenco scorciatoie, la ricerca) si aggiornano la prossima volta che le apri — nessun riavvio necessario.",
+        "Sets the look of the app's windows, menus and notes. Switching to Dark gives every note without its own dark colour a dark default; each note keeps separate colours for Light and Dark, so switching back restores the light one. Notes and the main windows recolour instantly; a few helper windows (About, the shortcut list) update the next time you open them — no restart needed.":
+            "Imposta l'aspetto di finestre, menu e note dell'applicazione. Passare allo scuro assegna un colore scuro predefinito a ogni nota priva di un proprio colore scuro; ogni nota mantiene colori separati per chiaro e scuro, quindi tornando indietro si ripristina quello chiaro. Le note e le finestre principali cambiano colore all'istante; alcune finestre secondarie (Informazioni, l'elenco scorciatoie) si aggiornano la prossima volta che le apri — nessun riavvio necessario.",
 
         # ---- settings: tray scroll ----
         "Scroll the tray icon to bring notes to front":
@@ -3198,6 +3214,8 @@ _TRANSLATIONS = {
 
         # ---- settings dialog ----
         "Start automatically on login": "Uruchamiaj automatycznie przy logowaniu",
+        "Could not update the autostart entry in ~/.config/autostart/. Check that the folder can be written.":
+            "Nie udało się zaktualizować wpisu autostartu w ~/.config/autostart/. Sprawdź, czy folder jest zapisywalny.",
         "Creates an autostart entry in ~/.config/autostart/":
             "Tworzy wpis autostartu w ~/.config/autostart/",
         "Requires GNOME (gsettings). Bind a shortcut manually instead.":
@@ -3275,8 +3293,8 @@ _TRANSLATIONS = {
         "Snap to other notes": "Przyciągaj do innych notatek",
         "Snap size to grid": "Przyciągaj rozmiar do siatki",
         "Grid size": "Rozmiar siatki",
-        "Notes snap when you drop them or finish resizing. Snap to grid and snap size to grid align a note's position and size to an invisible grid; snap to other notes lines edges up with nearby notes. The grid size below sets the spacing.":
-            "Notatki przyciągają się, gdy je upuścisz lub zakończysz zmianę rozmiaru. Przyciąganie do siatki i przyciąganie rozmiaru do siatki wyrównują pozycję i rozmiar notatki do niewidocznej siatki; przyciąganie do innych notatek wyrównuje krawędzie z sąsiednimi notatkami. Rozmiar siatki poniżej ustala odstęp.",
+        "Notes snap when you drop them or finish resizing. Snap to grid and snap size to grid align a note's position and size to an invisible grid; snap to other notes lines edges up with nearby notes. The grid size above sets the spacing.":
+            "Notatki przyciągają się, gdy je upuścisz lub zakończysz zmianę rozmiaru. Przyciąganie do siatki i przyciąganie rozmiaru do siatki wyrównują pozycję i rozmiar notatki do niewidocznej siatki; przyciąganie do innych notatek wyrównuje krawędzie z sąsiednimi notatkami. Rozmiar siatki powyżej ustala odstęp.",
 
         # ---- about dialog ----
         "About Sticky Notes": "O programie Sticky Notes",
@@ -3354,11 +3372,11 @@ _TRANSLATIONS = {
         "until": "do",
         "Auto switches to Dark between these times; the theme changes within a minute of each boundary. The tray's Toggle theme then lasts only until the next boundary.":
             "Tryb automatyczny przełącza na ciemny między tymi godzinami; motyw zmienia się w ciągu minuty od każdej granicy. Przełącznik motywu w zasobniku obowiązuje wtedy tylko do następnej granicy.",
-        "Sets the look of the app's windows, menus and notes. Switching to Dark gives every note without its own dark colour a dark default; each note keeps separate colours for Light and Dark, so switching back restores the light one. Notes and the main windows recolour instantly; a few helper windows (About, the shortcut list, search) update the next time you open them — no restart needed.":
+        "Sets the look of the app's windows, menus and notes. Switching to Dark gives every note without its own dark colour a dark default; each note keeps separate colours for Light and Dark, so switching back restores the light one. Notes and the main windows recolour instantly; a few helper windows (About, the shortcut list) update the next time you open them — no restart needed.":
             "Ustala wygląd okien, menu i notatek aplikacji. Przełączenie na ciemny nadaje każdej notatce bez własnego "
             "ciemnego koloru domyślny ciemny kolor; każda notatka zachowuje osobne kolory dla jasnego i ciemnego, więc "
             "powrót przywraca jasny. Notatki i główne okna zmieniają kolor natychmiast; kilka okien pomocniczych "
-            "(O programie, lista skrótów, wyszukiwanie) aktualizuje się przy następnym otwarciu — bez potrzeby "
+            "(O programie, lista skrótów) aktualizuje się przy następnym otwarciu — bez potrzeby "
             "ponownego uruchamiania.",
 
         # ---- settings: tray scroll ----
@@ -3608,6 +3626,8 @@ _TRANSLATIONS = {
 
         # ---- settings dialog ----
         "Start automatically on login": "ログイン時に自動的に起動",
+        "Could not update the autostart entry in ~/.config/autostart/. Check that the folder can be written.":
+            "~/.config/autostart/ の自動起動エントリを更新できませんでした。フォルダーに書き込めるか確認してください。",
         "Creates an autostart entry in ~/.config/autostart/":
             "~/.config/autostart/ に自動起動エントリを作成します",
         "Requires GNOME (gsettings). Bind a shortcut manually instead.":
@@ -3685,8 +3705,8 @@ _TRANSLATIONS = {
         "Snap to other notes": "他のメモにスナップ",
         "Snap size to grid": "サイズをグリッドにスナップ",
         "Grid size": "グリッドサイズ",
-        "Notes snap when you drop them or finish resizing. Snap to grid and snap size to grid align a note's position and size to an invisible grid; snap to other notes lines edges up with nearby notes. The grid size below sets the spacing.":
-            "メモはドロップ時やサイズ変更完了時にスナップします。「グリッドにスナップ」と「サイズをグリッドにスナップ」はメモの位置とサイズを見えないグリッドに合わせます。「他のメモにスナップ」は近くのメモと端をそろえます。以下のグリッドサイズが間隔を設定します。",
+        "Notes snap when you drop them or finish resizing. Snap to grid and snap size to grid align a note's position and size to an invisible grid; snap to other notes lines edges up with nearby notes. The grid size above sets the spacing.":
+            "メモはドロップ時やサイズ変更完了時にスナップします。「グリッドにスナップ」と「サイズをグリッドにスナップ」はメモの位置とサイズを見えないグリッドに合わせます。「他のメモにスナップ」は近くのメモと端をそろえます。上のグリッドサイズが間隔を設定します。",
 
         # ---- about dialog ----
         "About Sticky Notes": "Sticky Notes について",
@@ -3768,12 +3788,12 @@ _TRANSLATIONS = {
         "Auto switches to Dark between these times; the theme changes within a minute of each boundary. The tray's Toggle theme then lasts only until the next boundary.":
             "自動はこの時間帯にダークへ切り替わります。テーマは各境界から1分以内に変わります。"
             "トレイの「テーマを切り替え」はその場合、次の境界までのみ有効です。",
-        "Sets the look of the app's windows, menus and notes. Switching to Dark gives every note without its own dark colour a dark default; each note keeps separate colours for Light and Dark, so switching back restores the light one. Notes and the main windows recolour instantly; a few helper windows (About, the shortcut list, search) update the next time you open them — no restart needed.":
+        "Sets the look of the app's windows, menus and notes. Switching to Dark gives every note without its own dark colour a dark default; each note keeps separate colours for Light and Dark, so switching back restores the light one. Notes and the main windows recolour instantly; a few helper windows (About, the shortcut list) update the next time you open them — no restart needed.":
             "アプリのウィンドウ、メニュー、メモの見た目を設定します。ダークに切り替えると、"
             "独自のダーク色を持たないメモにはデフォルトのダーク色が適用されます。"
             "各メモはライトとダークで別々の色を保持するため、戻すとライトの色に戻ります。"
             "メモと主要なウィンドウは即座に配色が変わり、一部の補助ウィンドウ"
-            "（このアプリについて、ショートカット一覧、検索）は次回開いたときに更新されます"
+            "（このアプリについて、ショートカット一覧）は次回開いたときに更新されます"
             " — 再起動は不要です。",
 
         # ---- settings: tray scroll ----

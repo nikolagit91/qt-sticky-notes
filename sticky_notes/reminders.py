@@ -69,7 +69,11 @@ class ReminderScheduler:
         for note in list(self._app.notes.values()):
             when = getattr(note, "_reminder", None)
             if when is not None and when <= now:
-                self._fire(note)
+                # One reminder that fails must not silence the rest (K-174).
+                try:
+                    self._fire(note)
+                except Exception as e:
+                    print(f"[reminders] could not fire: {e}")
 
     def _fire(self, note):
         # Consume the reminder so it can't re-fire on the next tick; "Snooze"

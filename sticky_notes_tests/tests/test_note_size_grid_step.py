@@ -76,5 +76,33 @@ check("snap ON opet: korak = grid (30)", width_spin.singleStep() == 30)
 check("snap ON opet: 456 snapan na najblizi visekratnik 30 (450)",
       width_spin.value() == 450)
 
+# ── T37 (review 2026-12, prolaz 6): zaokruzivanje i rubovi ──────────────────
+# najblizi visekratnik zaokruzuje i PREMA GORE (466 -> 480 uz grid 30)
+snap_chk.setChecked(False); width_spin.setValue(466)
+snap_chk.setChecked(True)
+check("T37: 466 snapan na najblizi visekratnik 30 prema gore (480)", width_spin.value() == 480)
+
+# donji rub: najblizi visekratnik ispod minimuma -> prvi visekratnik U rasponu
+snap_chk.setChecked(False); grid_spin.setValue(100)
+width_spin.setValue(240); height_spin.setValue(168)
+snap_chk.setChecked(True)
+check("T37: grid 100, width 240 (min) -> 300, ne ispod minimuma", width_spin.value() == 300)
+check("T37: grid 100, height 168 (min) -> 200", height_spin.value() == 200)
+
+# minimum koji je i sam visekratnik ostaje (240 uz grid 20), ne skoci na 260
+grid_spin.setValue(20); width_spin.setValue(240)
+snap_chk.setChecked(False); snap_chk.setChecked(True)
+check("T37: grid 20, width 240 (min, visekratnik) ostaje 240", width_spin.value() == 240)
+grid_spin.setValue(100)
+
+# nakon snapa korisnikova sljedeca vrijednost i dalje se pamti: Postavke se
+# obnove pri promjeni teme (K-166) i moraju pokazati upisanu sirinu.
+from PyQt6.QtTest import QTest
+width_spin.setValue(700)                    # visekratnik 100, snap je ne mijenja
+app._toggle_theme(); QTest.qWait(400)
+dlg2 = [w for w in app.topLevelWidgets() if w.isVisible() and w.findChildren(QSpinBox)][-1]
+w2 = [s for s in dlg2.findChildren(QSpinBox) if s.minimum() == 240 and s.maximum() == 1200][0]
+check("T37: sirina upisana nakon snapa prezivi promjenu teme (700)", w2.value() == 700)
+
 print(f"\n{len(fails)} FAIL" if fails else "\nALL PASS")
 sys.exit(1 if fails else 0)

@@ -93,6 +93,45 @@ def esc(pk, s, lst):
 run_picker(esc)
 check("Esc still cancels", font_btn.text() == target and seen["open"] is False)
 
+# A search with NO match (a typo): typing "a", "ar", "ara"… moved the highlight
+# to a match that the next letter then hid — Enter/Select chose that font the
+# user could not see (review 2026-12 K-175). Nothing visible = nothing to pick.
+# The first letter must hide the CURRENT font (else the highlight never moves).
+NOHIT = next(c for c in "abcdefghijklmnopqrstuvwxyz" if c not in target.lower()
+             and any(c in f.lower() for f in fams)) + "zzqq"
+assert not any(NOHIT.lower() in f.lower() for f in fams)
+def no_match(press):
+    def act(pk, s, lst):
+        QTest.keyClicks(s, NOHIT); QTest.qWait(10)
+        sel = [b for b in pk.findChildren(QPushButton) if b.text() == "Select"][0]
+        seen["visible"] = sum(not lst.item(i).isHidden() for i in range(lst.count()))
+        seen["select_on"] = sel.isEnabled()
+        press(s, sel); QTest.qWait(10)
+        seen["still_open"] = pk.isVisible()
+        if pk.isVisible():              # fixing the typo works again at once
+            s.clear(); QTest.keyClicks(s, other); QTest.qWait(10)
+            cur = lst.currentItem()
+            seen["fixed"] = (cur is not None and not cur.isHidden() and sel.isEnabled())
+    return act
+for how, press in (("Enter", lambda s, sel: QTest.keyClick(s, K.Key_Return)),
+                   ("Select", lambda s, sel: sel.click())):
+    seen.clear(); run_picker(no_match(press))
+    check(f"no match + {how}: the font stays", seen["visible"] == 0 and font_btn.text() == target, font_btn.text())
+    check(f"no match + {how}: picker stays open, Select is off", seen["still_open"] and not seen["select_on"], seen)
+    check(f"no match + {how}: correcting the search re-enables Select", seen.get("fixed") is True, seen)
+
+def select_state(pk, s, lst):
+    seen["on_open"] = [b for b in pk.findChildren(QPushButton) if b.text() == "Select"][0].isEnabled()
+run_picker(select_state)
+check("picker opens on the current font: Select works at once", seen["on_open"] is True)
+_keep = (dlg._staged_font, font_btn)
+dlg._staged_font = "No Such Font 9"; app._build_settings_content(dlg); QTest.qWait(20)
+font_btn = [b for b in dlg.findChildren(QPushButton) if b.text() == "No Such Font 9"][0]
+run_picker(select_state)
+check("current font not installed, nothing highlighted: Select is off", seen["on_open"] is False)
+dlg._staged_font = _keep[0]; app._build_settings_content(dlg); QTest.qWait(20)
+font_btn = [b for b in dlg.findChildren(QPushButton) if b.text() == target][0]
+
 # Focus opens in the search box; Up/Down there used to do nothing, so the
 # arrows only worked after a click in the list (GNOME report on K-83).
 def arrows_from_search(pk, s, lst):
@@ -120,6 +159,21 @@ check("Up in the search box moves it back", seen["up"] == 1, seen["up"])
 check("…and typing stays in the search box", seen["still_in_search"] is True, seen["still_in_search"])
 check("Down after filtering lands on a VISIBLE match", seen["filtered"] == (True, False), seen["filtered"])
 check("arrow-picked font + Enter chooses it", font_btn.text() == seen["pick"], (font_btn.text(), seen["pick"]))
+
+# T35 (review 2026-12, prolaz 6): filtering re-highlights only when the current
+# font got HIDDEN — a still-visible choice made with the arrows must stay put.
+def keep_visible_highlight(pk, s, lst):
+    pk.activateWindow(); QTest.qWait(20)
+    QTest.keyClicks(s, "Mono"); QTest.qWait(10)
+    QTest.keyClick(s, K.Key_Down)
+    seen["kept_before"] = lst.currentItem().text() if lst.currentItem() else None
+    QTest.keyClick(s, K.Key_Backspace); QTest.qWait(10)     # "Mon": broader, choice still visible
+    cur = lst.currentItem()
+    seen["kept_after"] = (cur.text(), cur.isHidden()) if cur else None
+    QTest.keyClick(s, K.Key_Escape)
+run_picker(keep_visible_highlight)
+check("widening the filter keeps the arrow-picked (visible) font highlighted",
+      seen["kept_after"] == (seen["kept_before"], False), (seen["kept_before"], seen["kept_after"]))
 
 print("K-86: Settings — Enter never presses a random button")
 for w in list(app._open_windows): w.close()

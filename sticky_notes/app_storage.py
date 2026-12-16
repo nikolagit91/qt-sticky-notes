@@ -388,11 +388,24 @@ class StorageMixin:
                 raise
             self._prune_backups()
             self._write_ok(BACKUP_DIR)
-            return tag
         except Exception as e:
             print(f"[backup] new generation error: {e}")
             self._backup_failed(e)
             return None
+        # Outside the try: refreshing a label is not part of the backup, so it
+        # can never turn a written generation into a reported failure.
+        self._backup_status_changed()
+        return tag
+
+    def _backup_status_changed(self):
+        """A generation was added: an open Settings window re-reads its "Last
+        backup: …" line, an open Backups window its list (O-87). It was computed once when Settings was built, so an
+        automatic backup (interval or daily) made while it was open left "No
+        backup yet" or an old time showing (review O-79)."""
+        for w in list(getattr(self, "_open_windows", [])):
+            hook = getattr(w, "_refresh_backup_status", None)
+            if hook is not None:
+                self._run_if_alive(w, hook)
 
     def _same_as_newest_backup(self):
         """True if every data file is byte-identical to its member in the

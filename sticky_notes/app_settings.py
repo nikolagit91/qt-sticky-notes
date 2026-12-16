@@ -29,9 +29,40 @@ def _num(value, fallback, lo, hi, cast=int):
     edited far out of range can still be dialled back from inside the app."""
     try:
         v = cast(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):   # OverflowError: Infinity / 1e999 (K-171)
         return fallback
     return max(lo, min(hi, v))
+
+
+def _bool(value, fallback):
+    """A persisted on/off setting: only a real JSON true/false counts (review
+    K-171). A hand-edited "false" is a non-empty string — truthy — so reading it
+    raw turned the option ON, and null / strings reached setChecked() and kept
+    the Settings window from opening at all."""
+    return value if isinstance(value, bool) else fallback
+
+
+def _text(value, fallback, allow_blank=True):
+    """A persisted string setting (font family, hotkey binding); a wrong type
+    falls back (review K-171). font_family also needs a non-blank value — the
+    note toolbar takes its first word, so null or "" stopped the app starting."""
+    if not isinstance(value, str) or (not allow_blank and not value.strip()):
+        return fallback
+    return value
+
+
+# The auto-backup intervals Settings offers (minutes; 0 = "Disabled" is separate).
+BACKUP_INTERVALS = (15, 30, 60, 120, 240, 480, 720, 1440)
+
+
+def _interval(minutes):
+    """A loaded backup interval → one the Settings combo offers (review O-78).
+    A hand-edited 45 ran every 45 minutes while the combo showed "15 minutes",
+    and "Save" without a change set 15. Nearest offered value, the more frequent
+    one on a tie; a positive interval never turns into "Disabled"."""
+    if minutes <= 0:
+        return 0
+    return min(BACKUP_INTERVALS, key=lambda m: (abs(m - minutes), m))
 
 
 class SettingsMixin:
@@ -55,35 +86,35 @@ class SettingsMixin:
             # controls (spin boxes / sliders), so a hand-edited or
             # version-drifted value can never make the UI unusable.
             self._set_backup_interval(
-                _num(data.get("backup_interval", 0), 0, 0, 1440), save=False)
-            self._default_font_family = data.get("font_family", self._default_font_family)
+                _interval(_num(data.get("backup_interval", 0), 0, 0, 1440)), save=False)
+            self._default_font_family = _text(data.get("font_family"), self._default_font_family, allow_blank=False)
             self._default_font_size   = _num(data.get("font_size", self._default_font_size),
                                              self._default_font_size, 8, 72)
-            self._autostart_enabled   = data.get("autostart",   self._autostart_enabled)
+            self._autostart_enabled   = _bool(data.get("autostart"), self._autostart_enabled)
             self._ui_scale            = _num(data.get("ui_scale", self._ui_scale),
                                              self._ui_scale, 1.0, 2.0, float)
-            self._hotkey_enabled      = data.get("hotkey_enabled", self._hotkey_enabled)
-            self._hotkey_binding      = data.get("hotkey_binding", self._hotkey_binding)
-            self._hotkey_clip_enabled = data.get("hotkey_clip_enabled", self._hotkey_clip_enabled)
-            self._hotkey_clip_binding = data.get("hotkey_clip_binding", self._hotkey_clip_binding)
-            self._hotkey_search_enabled = data.get("hotkey_search_enabled", self._hotkey_search_enabled)
-            self._hotkey_search_binding = data.get("hotkey_search_binding", self._hotkey_search_binding)
+            self._hotkey_enabled      = _bool(data.get("hotkey_enabled"), self._hotkey_enabled)
+            self._hotkey_binding      = _text(data.get("hotkey_binding"), self._hotkey_binding)
+            self._hotkey_clip_enabled = _bool(data.get("hotkey_clip_enabled"), self._hotkey_clip_enabled)
+            self._hotkey_clip_binding = _text(data.get("hotkey_clip_binding"), self._hotkey_clip_binding)
+            self._hotkey_search_enabled = _bool(data.get("hotkey_search_enabled"), self._hotkey_search_enabled)
+            self._hotkey_search_binding = _text(data.get("hotkey_search_binding"), self._hotkey_search_binding)
             self._language            = data.get("language", self._language)
-            self._snap_to_grid        = data.get("snap_to_grid", self._snap_to_grid)
-            self._snap_to_notes       = data.get("snap_to_notes", self._snap_to_notes)
-            self._snap_size           = data.get("snap_size", self._snap_size)
+            self._snap_to_grid        = _bool(data.get("snap_to_grid"), self._snap_to_grid)
+            self._snap_to_notes       = _bool(data.get("snap_to_notes"), self._snap_to_notes)
+            self._snap_size           = _bool(data.get("snap_size"), self._snap_size)
             self._grid_size           = _num(data.get("grid_size", self._grid_size),
                                              self._grid_size, 5, 100)
-            self._tray_scroll_enabled = data.get("tray_scroll_enabled", self._tray_scroll_enabled)
+            self._tray_scroll_enabled = _bool(data.get("tray_scroll_enabled"), self._tray_scroll_enabled)
             self._default_note_width  = _num(data.get("note_width", self._default_note_width),
                                              self._default_note_width, 240, 1200)
             self._default_note_height = _num(data.get("note_height", self._default_note_height),
                                              self._default_note_height, 168, 1000)
             self._note_opacity        = _num(data.get("note_opacity", self._note_opacity),
                                              self._note_opacity, 40, 100)
-            self._auto_contrast       = data.get("auto_contrast", self._auto_contrast)
-            self._clean_mode          = data.get("clean_mode", self._clean_mode)
-            self._code_blocks         = data.get("code_blocks", self._code_blocks)
+            self._auto_contrast       = _bool(data.get("auto_contrast"), self._auto_contrast)
+            self._clean_mode          = _bool(data.get("clean_mode"), self._clean_mode)
+            self._code_blocks         = _bool(data.get("code_blocks"), self._code_blocks)
             self._note_border         = coerce_border_mode(data.get("note_border", self._note_border))
             _mode = data.get("theme", self._theme_mode)
             self._theme_mode = _mode if _mode in ("light", "dark", "auto") else "light"

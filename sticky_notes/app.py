@@ -12,6 +12,7 @@ from PyQt6.QtWidgets import (
     QApplication, QWidget, QVBoxLayout, QHBoxLayout, QPushButton, QLabel,
     QLineEdit, QDialog, QComboBox, QCheckBox, QSpinBox,
     QMessageBox, QTabWidget, QListWidget, QSlider, QTimeEdit, QFrame,
+    QScrollArea, QAbstractSpinBox,
 )
 from PyQt6.QtCore import Qt, QTimer, QTime, QUrl, QSize, QEvent, QObject
 from PyQt6.QtGui import QFont, QFontDatabase, QPixmapCache, QDesktopServices
@@ -56,6 +57,49 @@ class _ArrowsToList(QObject):
         if event.type() == QEvent.Type.KeyPress and event.key() in self._KEYS:
             QApplication.sendEvent(self._lst, event)
             return True
+        return super().eventFilter(obj, event)
+
+
+class _TabScroll(QScrollArea):
+    """One Settings tab. Scrolls only when the window is too low for it: a small
+    screen (1366x768, or 1920x1080 at 150 %) used to cut the controls to a part of
+    their height, with no way to reach them (review 2026-12 K-178)."""
+    _WHEEL_CONTROLS = (QAbstractSpinBox, QComboBox, QSlider)
+
+    def __init__(self, page):
+        super().__init__()
+        self.setWidget(page)
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setFocusPolicy(Qt.FocusPolicy.NoFocus)      # no extra stop for Tab
+        self.viewport().setAutoFillBackground(False)     # the dialog's background
+        page.setAutoFillBackground(False)                # (setWidget turned it on)
+        # Themed: the native bar follows the SYSTEM theme — white in a dark window.
+        self.verticalScrollBar().setStyleSheet(f"""
+            QScrollBar:vertical {{ background: transparent; width: 10px; margin: 0; }}
+            QScrollBar::handle:vertical {{ background: {UI.TEXT_MUTED}; border-radius: 3px;
+                min-height: 30px; margin: 2px; }}
+            QScrollBar::handle:vertical:hover {{ background: {UI.ACCENT}; }}
+            QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical {{ height: 0; }}
+            QScrollBar::add-page:vertical, QScrollBar::sub-page:vertical {{ background: none; }}
+        """)
+        for c in page.findChildren(self._WHEEL_CONTROLS):
+            c.setFocusPolicy(Qt.FocusPolicy.StrongFocus)  # the wheel must not focus it
+            c.installEventFilter(self)
+
+    def sizeHint(self):
+        return self.widget().sizeHint()      # QScrollArea's own stops at 24 lines
+
+    def eventFilter(self, obj, event):
+        # Scrolling the page moves controls under the pointer; the wheel would turn
+        # each one it passes — a setting changed unseen. Only the one in use takes it.
+        # (Qt sends the scroll bars' own events through here too: not those.)
+        if (event.type() == QEvent.Type.Wheel and isinstance(obj, self._WHEEL_CONTROLS)
+                and not obj.hasFocus()
+                and self.verticalScrollBar().maximum() > 0):
+            event.ignore()
+            return True                      # → goes on to the page, which scrolls
         return super().eventFilter(obj, event)
 
 
@@ -210,6 +254,7 @@ class StickyNotesApp(StorageMixin, SettingsMixin, TrayMixin, QApplication):
         self._build_tray()
         self._load_backup_settings()   # must run BEFORE _ensure_autostart to read saved preference
         self._apply_base_font()
+        self._adopt_autostart_entry()
         self._ensure_autostart()
         self._ensure_global_hotkey()
         self._load_trash_notes()
@@ -878,17 +923,61 @@ class StickyNotesApp(StorageMixin, SettingsMixin, TrayMixin, QApplication):
         self._refresh_manager()
 
     # ── Autostart ─────────────────────────────────────────────────────────────
-    def _ensure_autostart(self):
-        """Create or remove ~/.config/autostart entry based on self._autostart_enabled."""
-        autostart_dir  = os.path.expanduser("~/.config/autostart")
-        autostart_file = os.path.join(autostart_dir, "sticky_notes.desktop")
+    @staticmethod
+    def _autostart_file() -> str:
+        return os.path.join(os.path.expanduser("~/.config/autostart"), "sticky_notes.desktop")
+
+    def _autostart_entry_on(self):
+        """Will GNOME start the app at login? The entry has to exist AND not be
+        switched off inside: Ubuntu's "Startup Applications" keeps the file and
+        writes X-GNOME-Autostart-enabled=false (Hidden=true is the other "off").
+        None = there, but it can't be read — nobody's decision, never adopted."""
+        path = self._autostart_file()
+        if not os.path.isfile(path):
+            return False
+        try:
+            with open(path, encoding="utf-8", errors="replace") as f:
+                lines = f.read().splitlines()
+        except OSError:
+            return None
+        group = ""
+        for line in lines:
+            line = line.strip()
+            if line.startswith("["):
+                group = line
+            elif group == "[Desktop Entry]" and "=" in line:
+                key, value = (p.strip() for p in line.split("=", 1))
+                if (key, value.lower()) in (("Hidden", "true"),
+                                            ("X-GNOME-Autostart-enabled", "false")):
+                    return False
+        return True
+
+    def _adopt_autostart_entry(self) -> None:
+        """At start: an entry that exists is the truth, the saved preference
+        follows it. Rewriting it instead switched a login start the user had
+        turned off in "Startup Applications" back on, and deleted one turned on
+        again there (review K-173). A MISSING entry still follows the preference
+        — "never created" and "deleted by the user" look the same (see O-84)."""
+        if os.path.isfile(self._autostart_file()):
+            on = self._autostart_entry_on()
+            if on is not None and on != self._autostart_enabled:
+                self._autostart_enabled = on
+                self._save_backup_settings()
+
+    def _ensure_autostart(self) -> bool:
+        """Create or remove ~/.config/autostart entry based on self._autostart_enabled.
+        Returns whether the entry now matches the setting.
+
+        Every filesystem step is guarded: this runs on every start, and an
+        os.makedirs outside a try (~/.config not writable, or a FILE where
+        ~/.config/autostart or ~/.local/share/applications should be) left the
+        app's constructor — the app did not start at all (review K-172)."""
+        autostart_file = self._autostart_file()
+        autostart_dir  = os.path.dirname(autostart_file)
         # Parent of the sticky_notes/ package dir — the folder `-m sticky_notes`
         # must run from. (app.py -> sticky_notes/ -> parent)
         pkg_parent     = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
         wrapper_path   = os.path.join(DATA_DIR, "start.sh")
-
-        os.makedirs(autostart_dir, exist_ok=True)
-        os.makedirs(os.path.dirname(wrapper_path), exist_ok=True)
 
         # Wrapper script + app .desktop are always kept (needed for app launcher).
         # NOTE: must launch the package via `-m sticky_notes`, NOT `python3 app.py`
@@ -900,6 +989,7 @@ cd {shlex.quote(pkg_parent)} || exit 1
 exec /usr/bin/env python3 -m sticky_notes "$@"
 """
         try:
+            os.makedirs(os.path.dirname(wrapper_path), exist_ok=True)
             with open(wrapper_path, "w") as f:
                 f.write(wrapper)
             os.chmod(wrapper_path, 0o755)
@@ -920,7 +1010,6 @@ exec /usr/bin/env python3 -m sticky_notes "$@"
 
         app_desktop_dir  = os.path.expanduser("~/.local/share/applications")
         app_desktop_file = os.path.join(app_desktop_dir, "sticky-notes.desktop")
-        os.makedirs(app_desktop_dir, exist_ok=True)
 
         app_desktop = f"""[Desktop Entry]
 Type=Application
@@ -932,6 +1021,7 @@ StartupWMClass=sticky-notes
 Categories=Utility;
 """
         try:
+            os.makedirs(app_desktop_dir, exist_ok=True)
             with open(app_desktop_file, "w") as f:
                 f.write(app_desktop)
         except Exception as e:
@@ -952,16 +1042,22 @@ StartupWMClass=sticky-notes
 X-GNOME-Autostart-enabled=true
 """
             try:
+                os.makedirs(autostart_dir, exist_ok=True)
                 with open(autostart_file, "w") as f:
                     f.write(desktop_entry)
             except Exception as e:
                 print(f"[autostart] could not write: {e}")
+                return False
         else:
             try:
-                if os.path.exists(autostart_file):
+                # An entry switched off from outside is already off — left there,
+                # so it can be switched on again in the same place (K-173).
+                if os.path.exists(autostart_file) and self._autostart_entry_on() is not False:
                     os.remove(autostart_file)
             except Exception as e:
                 print(f"[autostart] could not remove: {e}")
+                return False
+        return True
 
     # ── Global hotkey ─────────────────────────────────────────────────────────
     def _ensure_global_hotkey(self):
@@ -1144,8 +1240,16 @@ X-GNOME-Autostart-enabled=true
         hint = dlg.sizeHint()
         tabbar_w = dlg._tabs.tabBar().sizeHint().width()
         margins = 2 * 16 + 6   # main_layout L+R contentsMargins + small slack
-        dlg.resize(max(hint.width(), tabbar_w + margins), hint.height())
+        # …and no taller than the screen: the tabs then scroll (review K-178).
+        dlg.resize(max(hint.width(), tabbar_w + margins),
+                   min(hint.height(), self._screen_room(dlg)))
         self._show_window(dlg)
+
+    @staticmethod
+    def _screen_room(dlg) -> int:
+        """Height a window can have on its screen, title bar (not known before the
+        window is shown) included in the allowance."""
+        return dlg.screen().availableGeometry().height() - 48
 
     def _build_settings_content(self, dlg, active_tab=0):
         # Clear prior content so this can rebuild in place on a live theme change
@@ -1178,7 +1282,11 @@ X-GNOME-Autostart-enabled=true
 
         autostart_row = QHBoxLayout()
         autostart_chk = QCheckBox(tr("Start automatically on login"))
-        autostart_chk.setChecked(self._autostart_enabled)
+        # The REAL state is the entry itself, not the saved preference: enabled
+        # with no entry = it could not be written (O-81); disabled with the entry
+        # still there = it could not be removed, and GNOME still starts the app
+        # at login (O-82); an entry can also be there but switched off (K-173).
+        autostart_chk.setChecked(bool(self._autostart_entry_on()))
         autostart_chk.setStyleSheet(f"""
             QCheckBox {{ font-size: 13px; color: {UI.TEXT}; }}
             QCheckBox::indicator {{ width: 18px; height: 18px; }}
@@ -1188,7 +1296,16 @@ X-GNOME-Autostart-enabled=true
 
         def on_autostart_changed(state):
             self._autostart_enabled = (state == 2)   # Qt.CheckState.Checked == 2
-            self._ensure_autostart()
+            if not self._ensure_autostart():
+                # The entry could not be written/removed: it used to fail only in
+                # the terminal, the box claiming a state that wasn't (review O-81).
+                self._autostart_enabled = not self._autostart_enabled
+                autostart_chk.blockSignals(True)
+                autostart_chk.setChecked(self._autostart_enabled)
+                autostart_chk.blockSignals(False)
+                QMessageBox.warning(dlg, tr("Settings"), tr(
+                    "Could not update the autostart entry in ~/.config/autostart/. "
+                    "Check that the folder can be written."))
             self._save_backup_settings()
 
         autostart_chk.stateChanged.connect(on_autostart_changed)
@@ -1322,21 +1439,31 @@ X-GNOME-Autostart-enabled=true
         gl.addWidget(scale_lbl)
 
         scale_row = QHBoxLayout()
-        scale_pct = QLabel(f"{int((self._pending_ui_scale or self._ui_scale) * 100)}%")
+        scale_pct = QLabel(f"{round((self._pending_ui_scale or self._ui_scale) * 100)}%")
         scale_pct.setFixedWidth(48)
         scale_pct.setAlignment(Qt.AlignmentFlag.AlignCenter)
         scale_pct.setStyleSheet(UI.VALUE_STYLE)
+
+        def _sync_restart():
+            # "Restart now" (and the scale message) only while a staged value
+            # really differs from the applied one: changing scale or language
+            # and then back left them showing, offering a restart that would
+            # change nothing (review O-75).
+            scale_changed = self._pending_ui_scale is not None
+            self._pending_restart = scale_changed or self._pending_language is not None
+            scale_restart.setText(
+                tr("Restart Sticky Notes to apply the new scale.") if scale_changed else "")
+            restart_btn.setVisible(self._pending_restart)
 
         def change_scale(delta):
             base = self._pending_ui_scale if self._pending_ui_scale is not None else self._ui_scale
             new_scale = max(1.0, min(2.0, round(base + delta, 2)))
             if new_scale == base:
                 return
-            self._pending_ui_scale = new_scale   # staged; applied + saved only on Restart
-            scale_pct.setText(f"{int(new_scale * 100)}%")
-            scale_restart.setText(tr("Restart Sticky Notes to apply the new scale."))
-            self._pending_restart = True
-            restart_btn.setVisible(True)
+            # staged; applied + saved only on Restart. Back at the applied value = nothing staged.
+            self._pending_ui_scale = None if new_scale == round(self._ui_scale, 2) else new_scale
+            scale_pct.setText(f"{round(new_scale * 100)}%")   # round: int() read 1.15 as 114%
+            _sync_restart()
 
         btn_scale_down = QPushButton("−")
         btn_scale_down.setFixedSize(32, 32)
@@ -1403,18 +1530,17 @@ X-GNOME-Autostart-enabled=true
 
         def on_language_changed(idx):
             code = lang_combo.itemData(idx)
-            current = self._pending_language or self._language
-            if code and code != current:
-                self._pending_language = code   # staged; applied + saved only on Restart
-                self._pending_restart = True
-                restart_btn.setVisible(True)
+            if code:
+                # staged; applied + saved only on Restart. The applied language = nothing staged.
+                self._pending_language = None if code == self._language else code
+                _sync_restart()
 
         lang_combo.currentIndexChanged.connect(on_language_changed)
         ll.addLayout(lang_row)
         ll.addWidget(lang_hint)
         ll.addStretch()
 
-        tabs.addTab(general_tab, tr("General"))
+        tabs.addTab(_TabScroll(general_tab), tr("General"))
 
         # ── Snapping tab ──────────────────────────────────────────────────────
         snapping_tab = QWidget()
@@ -1460,7 +1586,7 @@ X-GNOME-Autostart-enabled=true
         grid_row.addWidget(grid_spin)
         sl.addLayout(grid_row)
 
-        snap_hint = QLabel(tr("Notes snap when you drop them or finish resizing. Snap to grid and snap size to grid align a note's position and size to an invisible grid; snap to other notes lines edges up with nearby notes. The grid size below sets the spacing."))
+        snap_hint = QLabel(tr("Notes snap when you drop them or finish resizing. Snap to grid and snap size to grid align a note's position and size to an invisible grid; snap to other notes lines edges up with nearby notes. The grid size above sets the spacing."))
         snap_hint.setStyleSheet(UI.HINT_STYLE)
         snap_hint.setWordWrap(True)
         sl.addWidget(snap_hint)
@@ -1491,7 +1617,7 @@ X-GNOME-Autostart-enabled=true
 
         # "&&" so Qt shows a literal "&" instead of treating it as a mnemonic
         # (a single "&" underlines the next char / renders as an underscore).
-        tabs.addTab(snapping_tab, tr("Snapping && Tray"))
+        tabs.addTab(_TabScroll(snapping_tab), tr("Snapping && Tray"))
 
         # ── Font tab ──────────────────────────────────────────────────────────
         font_tab = QWidget()
@@ -1576,6 +1702,11 @@ X-GNOME-Autostart-enabled=true
                         if not lst.item(i).isHidden():
                             lst.setCurrentRow(i)
                             break
+                    else:
+                        # No match (a typo): the highlight stayed on a row hidden
+                        # by the last letter, and Select / Enter chose that unseen
+                        # font (review 2026-12 K-175). No current = Select is off.
+                        lst.setCurrentRow(-1)
             search.textChanged.connect(on_search)
             # The cursor starts in the search box; its arrows drive the list.
             _ArrowsToList(search, lst)
@@ -1602,6 +1733,8 @@ X-GNOME-Autostart-enabled=true
             # (review 2026-11 K-83). Esc still cancels.
             btn_ok.setDefault(True)
             btn_cancel.setAutoDefault(False)
+            btn_ok.setEnabled(lst.currentItem() is not None)
+            lst.currentItemChanged.connect(lambda cur, _prev: btn_ok.setEnabled(cur is not None))
             btn_row.addStretch()
             btn_row.addWidget(btn_cancel)
             btn_row.addWidget(btn_ok)
@@ -1836,7 +1969,7 @@ X-GNOME-Autostart-enabled=true
 
         fl.addStretch()
 
-        tabs.insertTab(1, font_tab, tr("Note"))
+        tabs.insertTab(1, _TabScroll(font_tab), tr("Note"))
 
         # ── Appearance tab (window theme + background opacity) ────────────────
         appearance_tab = QWidget()
@@ -1896,7 +2029,7 @@ X-GNOME-Autostart-enabled=true
         _sched_hint.setVisible(self._theme_mode == "auto")
         al.addWidget(_sched_hint)
 
-        def on_sched_time(edit):
+        def on_sched_time():
             self._theme_dark_start = t_start.time().toString("HH:mm")
             self._theme_dark_end   = t_end.time().toString("HH:mm")
             self._save_backup_settings()
@@ -1907,15 +2040,9 @@ X-GNOME-Autostart-enabled=true
                 # _tick still ends the override as before.
                 self._theme_override_until = next_boundary(
                     self._theme_scheduler._now(), self._theme_dark_start, self._theme_dark_end)
-            before = self._theme
             self._theme_scheduler._tick()   # effect now, not in <=60 s
-            if self._theme != before and edit.hasFocus():
-                # The flip rebuilds this content on the next event-loop turn
-                # and deletes the field being edited — the next arrow press
-                # went nowhere (review K-92). The rebuild puts focus back.
-                dlg._refocus = (edit.objectName(), edit.currentSection())
-        t_start.timeChanged.connect(lambda _t: on_sched_time(t_start))
-        t_end.timeChanged.connect(lambda _t: on_sched_time(t_end))
+        t_start.timeChanged.connect(lambda _t: on_sched_time())
+        t_end.timeChanged.connect(lambda _t: on_sched_time())
 
         def on_theme_changed(_i):
             mode = theme_combo.currentData()
@@ -1924,7 +2051,7 @@ X-GNOME-Autostart-enabled=true
             _sched_hint.setVisible(mode == "auto")
         theme_combo.currentIndexChanged.connect(on_theme_changed)
 
-        _ap_hint = QLabel(tr("Sets the look of the app's windows, menus and notes. Switching to Dark gives every note without its own dark colour a dark default; each note keeps separate colours for Light and Dark, so switching back restores the light one. Notes and the main windows recolour instantly; a few helper windows (About, the shortcut list, search) update the next time you open them — no restart needed."))
+        _ap_hint = QLabel(tr("Sets the look of the app's windows, menus and notes. Switching to Dark gives every note without its own dark colour a dark default; each note keeps separate colours for Light and Dark, so switching back restores the light one. Notes and the main windows recolour instantly; a few helper windows (About, the shortcut list) update the next time you open them — no restart needed."))
         _ap_hint.setStyleSheet(UI.HINT_STYLE)
         _ap_hint.setWordWrap(True)
         al.addWidget(_ap_hint)
@@ -1970,7 +2097,7 @@ X-GNOME-Autostart-enabled=true
 
         al.addStretch()
 
-        tabs.insertTab(2, appearance_tab, tr("Appearance"))
+        tabs.insertTab(2, _TabScroll(appearance_tab), tr("Appearance"))
 
         # ── Backup tab ────────────────────────────────────────────────────────
         backup_tab = QWidget()
@@ -1983,6 +2110,8 @@ X-GNOME-Autostart-enabled=true
             return (tr("Last backup: {}").format(gens[0]["when"].strftime('%d.%m.%Y %H:%M'))
                     if gens else tr("No backup yet"))
         status_lbl = QLabel(_newest_backup_label())
+        # Any new generation (automatic ones too) refreshes this line (O-79).
+        dlg._refresh_backup_status = lambda: status_lbl.setText(_newest_backup_label())
         status_lbl.setStyleSheet(UI.HINT_STYLE)
         bl.addWidget(status_lbl)
 
@@ -2090,8 +2219,8 @@ X-GNOME-Autostart-enabled=true
 
         bl.addStretch()
 
-        tabs.addTab(backup_tab, tr("Backup"))
-        tabs.addTab(language_tab, tr("Language"))
+        tabs.addTab(_TabScroll(backup_tab), tr("Backup"))
+        tabs.addTab(_TabScroll(language_tab), tr("Language"))
 
         main_layout.addWidget(tabs)
 
@@ -2117,8 +2246,9 @@ X-GNOME-Autostart-enabled=true
         # Set restart visibility now that the button is parented into the shown
         # dialog — doing it at creation (pre-parent) gets undone when addWidget
         # reparents the widget (Qt hides a widget on reparent). Kept alive across
-        # a live-theme rebuild by _pending_restart (scale/language pending).
-        restart_btn.setVisible(self._pending_restart)
+        # a live-theme rebuild by the staged scale/language — and so is the scale
+        # message, which a rebuild otherwise left empty (review O-77).
+        _sync_restart()
 
         # Enter must never press a button on its own: with no explicit default
         # Qt made the first one in the tab chain — the UI-scale "−" — the
@@ -2142,15 +2272,27 @@ X-GNOME-Autostart-enabled=true
             if p is dlg:
                 QTimer.singleShot(200, lambda: self._run_if_alive(dlg, dlg._retheme))
                 return
+            # The rebuild deletes the control the keyboard is on, so the next key
+            # went nowhere: a schedule time that flips the theme (review K-92),
+            # the theme box itself (O-88). Put it back on the same control — the
+            # same one of its kind, the content is always built in one order.
+            old = dlg.focusWidget()
+            if old is not None:
+                kind = type(old)
+                nth = dlg.findChildren(kind).index(old)
+                section = old.currentSection() if isinstance(old, QTimeEdit) else None
+            at = dlg._tabs.currentWidget().verticalScrollBar().value()
             self._build_settings_content(dlg, dlg._tabs.currentIndex())
+            # The new tab can scroll once it is laid out, on the next turn (K-178).
+            area = dlg._tabs.currentWidget()
+            QTimer.singleShot(0, lambda: self._run_if_alive(
+                area, lambda: area.verticalScrollBar().setValue(at)))
+            if old is not None:
+                same = dlg.findChildren(kind)[nth]
+                same.setFocus()
+                if section is not None:
+                    same.setCurrentSection(section)
         dlg._retheme = _retheme_settings
-        refocus = getattr(dlg, "_refocus", None)
-        dlg._refocus = None
-        if refocus is not None:
-            field = dlg.findChild(QTimeEdit, refocus[0])
-            if field is not None:
-                field.setFocus()
-                field.setCurrentSection(refocus[1])
 
     # The cheat-sheet sets its own type sizes, deliberately larger than the app's
     # dense chrome: tabs freed the vertical room the single long column used to
@@ -2277,6 +2419,8 @@ X-GNOME-Autostart-enabled=true
         state = {"tags": []}
 
         def _refresh():
+            row = lst.currentRow()
+            chosen = state["tags"][row] if 0 <= row < len(state["tags"]) else None
             lst.clear()
             gens = self.list_backups()
             state["tags"] = [g["tag"] for g in gens]
@@ -2285,8 +2429,14 @@ X-GNOME-Autostart-enabled=true
                 return
             for i, g in enumerate(gens):
                 lst.addItem(g["label"] + ("    " + tr("(latest)") if i == 0 else ""))
+            if chosen in state["tags"]:
+                lst.setCurrentRow(state["tags"].index(chosen))
 
         _refresh()
+        # A backup made while this window is open ("Backup Now", as the text above
+        # advises, or an automatic one) shows up here too, and one pruned meanwhile
+        # is no longer offered (review O-87; same hook as Settings, O-79).
+        dlg._refresh_backup_status = _refresh
 
         def _on_restore():
             row = lst.currentRow()

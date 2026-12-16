@@ -83,6 +83,33 @@ check("kraj 07:01, fokus u „until” na minutama",
       app._theme_dark_end == "07:01" and dlg.focusWidget() is edits[1]
       and edits[1].currentSection() == QTimeEdit.Section.MinuteSection)
 
+# T35 (review 2026-12, prolaz 6): the check above passes even with NO refocus —
+# after the rebuild Qt's own fallback lands on the FIRST time field, hour
+# section, which is exactly "Dark from"/hours. Flip the theme from the OTHER
+# field and section: only a real refocus puts the cursor back there.
+print("„until” 21:31 na minutama -> strelica dolje (21:30 = kraj -> light)")
+fw = dlg.findChild(QTimeEdit, "theme_dark_start")
+fw.setFocus(); fw.setTime(fw.time().fromString("20:00", "HH:mm")); pump()
+fw = dlg.findChild(QTimeEdit, "theme_dark_end")
+fw.setFocus(); fw.setTime(fw.time().fromString("21:31", "HH:mm")); pump()
+check("20:00-21:31 u 21:30 -> dark", app._theme == "dark")
+# Offscreen nothing is active, so hasFocus() is False and the refocus is never
+# armed; on a desktop the window you type into is active — reproduce that.
+dlg.activateWindow(); QTest.qWait(20)
+old_end = dlg.findChild(QTimeEdit, "theme_dark_end")
+old_end.setFocus(); old_end.setCurrentSection(QTimeEdit.Section.MinuteSection)
+check("strelica nije izgubljena", press(Qt.Key.Key_Down))
+check("kraj 21:30, tema light", app._theme_dark_end == "21:30" and app._theme == "light")
+fw = dlg.focusWidget()
+check("K-92: fokus je opet u polju „until” (ne u prvom polju)",
+      isinstance(fw, QTimeEdit) and not sip.isdeleted(fw) and fw.objectName() == "theme_dark_end")
+check("K-92: …i na odjeljku minuta",
+      isinstance(fw, QTimeEdit) and not sip.isdeleted(fw)
+      and fw.currentSection() == QTimeEdit.Section.MinuteSection)
+check("Postavke su stvarno obnovljene (staro polje obrisano)", sip.isdeleted(old_end))
+for name, hhmm in (("theme_dark_end", "07:00"), ("theme_dark_start", "23:00")):   # state the rest expects
+    fw = dlg.findChild(QTimeEdit, name); fw.setTime(fw.time().fromString(hhmm, "HH:mm")); pump()
+
 # The schedule is a time of day, so it wraps like a clock: hour 23 -> 00 and back
 # (Qt's default stopped dead at 23; user report 2026-12-01). Only the focused
 # section wraps — 59 minutes -> 00 leaves the hour alone.

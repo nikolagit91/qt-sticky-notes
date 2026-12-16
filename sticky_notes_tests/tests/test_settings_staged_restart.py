@@ -70,10 +70,106 @@ check("reopen: pending language discarded", app._pending_language is None)
 check("reopen: restart flag cleared", app._pending_restart is False)
 settings_dlg().accept()
 
+# ── O-75 / T36: Restart button tracks a REAL difference ─────────────────────
+# Changing scale/language and then changing it BACK used to leave "Restart now"
+# (and the scale message) showing — a restart that would change nothing.
+from PyQt6.QtWidgets import QLabel
+app.show_settings()
+dlg = settings_dlg()
+btns = dlg.findChildren(QPushButton)
+restart_b = next(b for b in btns if b.text() == "Restart now")
+plus  = next(b for b in btns if b.text() == "+")
+minus = next(b for b in btns if b.text() == "−")
+# the scale label is the "%" label the "+" button changes (opacity has one too)
+_pct_before = {l: l.text() for l in dlg.findChildren(QLabel) if l.text().endswith("%")}
+combo = next(c for c in dlg.findChildren(QComboBox)
+             if any(c.itemData(i) == "hr" for i in range(c.count())))
+idx = {combo.itemData(i): i for i in range(combo.count())}
+SCALE_MSG = "Restart Sticky Notes to apply the new scale."
+def scale_msg_shown():
+    return any(l.text() == SCALE_MSG for l in dlg.findChildren(QLabel))
+check("open: Restart hidden", not restart_b.isVisibleTo(dlg))
+check("open: combo shows the applied language (en)", combo.currentData() == "en")
+
+plus.click()
+pct = next((l for l, t in _pct_before.items() if l.text() != t), None)
+check("open: scale label read 100%", pct is not None and _pct_before[pct] == "100%")
+check("scale +: Restart shown, label 110%, message shown",
+      restart_b.isVisibleTo(dlg) and pct.text() == "110%" and scale_msg_shown())
+minus.click()
+check("scale back to 100%: Restart hidden, message cleared",
+      not restart_b.isVisibleTo(dlg) and pct.text() == "100%" and not scale_msg_shown())
+check("scale back: nothing pending", app._pending_restart is False and app._pending_ui_scale is None)
+
+combo.setCurrentIndex(idx["hr"])
+check("language hr: Restart shown", restart_b.isVisibleTo(dlg) and app._pending_restart is True)
+combo.setCurrentIndex(idx["de"])
+check("language hr -> de: still pending (de)", restart_b.isVisibleTo(dlg) and app._pending_language == "de")
+combo.setCurrentIndex(idx["en"])
+check("language back to en: Restart hidden, nothing pending",
+      not restart_b.isVisibleTo(dlg) and app._pending_restart is False and app._pending_language is None)
+
+# one of the two still changed -> Restart stays
+combo.setCurrentIndex(idx["hr"]); plus.click(); minus.click()
+check("language still changed after scale round-trip: Restart stays",
+      restart_b.isVisibleTo(dlg) and app._pending_restart is True)
+combo.setCurrentIndex(idx["en"]); plus.click()
+check("scale still changed after language round-trip: Restart stays",
+      restart_b.isVisibleTo(dlg) and app._pending_restart is True)
+minus.click()
+check("both back: Restart hidden", not restart_b.isVisibleTo(dlg) and app._pending_restart is False)
+dlg.accept()
+
+# the combo opens on the APPLIED language even when it isn't the list's first
+app._language = "de"
+app.show_settings()
+dlg = settings_dlg()
+combo = next(c for c in dlg.findChildren(QComboBox)
+             if any(c.itemData(i) == "hr" for i in range(c.count())))
+check("open: combo shows applied language de (not list's first)", combo.currentData() == "de")
+check("open on de: nothing pending", app._pending_restart is False and app._pending_language is None)
+dlg.accept()
+app._language = "en"
+
+# ── O-77: a live retheme rebuilds the content — the staged scale keeps its
+# message (it used to come back empty while 110% and "Restart now" stayed) ───
+app.show_settings()
+dlg = settings_dlg()
+next(b for b in dlg.findChildren(QPushButton) if b.text() == "+").click()
+app._toggle_theme()                       # tray "Toggle theme": rebuild deferred
+for _ in range(5):
+    app.processEvents()
+rb = next(b for b in dlg.findChildren(QPushButton) if b.text() == "Restart now")
+check("retheme with staged scale: message still shown", scale_msg_shown())
+check("retheme with staged scale: 110% and Restart still shown",
+      any(l.text() == "110%" for l in dlg.findChildren(QLabel)) and not rb.isHidden())
+app._toggle_theme()
+for _ in range(5):
+    app.processEvents()
+dlg.accept()
+
+# a hand-edited scale between steps reads as its own percentage: 1.15 is not
+# "114%" (int() cut 114.999…), and + from it reads 125%
+app._ui_scale = 1.15
+app.show_settings()
+dlg = settings_dlg()
+check("scale 1.15 shows 115%", any(l.text() == "115%" for l in dlg.findChildren(QLabel)))
+next(b for b in dlg.findChildren(QPushButton) if b.text() == "+").click()
+check("scale 1.15 + → 125%", any(l.text() == "125%" for l in dlg.findChildren(QLabel)))
+dlg.accept()
+app._ui_scale = 1.05        # + lands on 1.15, which int() also read as 114%
+app.show_settings()
+dlg = settings_dlg()
+next(b for b in dlg.findChildren(QPushButton) if b.text() == "+").click()
+check("scale 1.05 + → 115%", any(l.text() == "115%" for l in dlg.findChildren(QLabel)))
+dlg.accept()
+app._ui_scale = 1.0
+
 # ── Restart commits (apply + save); stub restart() to avoid relaunch ─────────
 # The stub still runs the commit restart() hands over — it applies the staged
 # values only after its "Close anyway?" question (K-167).
-app.restart = lambda commit=None, **k: commit and commit()
+restart_kw = {}
+app.restart = lambda commit=None, **k: (restart_kw.update(k), commit and commit())
 app.show_settings()
 dlg = settings_dlg()
 next(b for b in dlg.findChildren(QPushButton) if b.text() == "+").click()   # scale → 1.1
@@ -82,6 +178,7 @@ combo = next(c for c in dlg.findChildren(QComboBox)
 combo.setCurrentIndex(next(i for i in range(combo.count()) if combo.itemData(i) == "hr"))
 app._apply_pending_and_restart()
 
+check("Restart reopens Settings after the relaunch", restart_kw.get("reopen_settings") is True)
 check("restart commits scale (1.1)", abs(app._ui_scale - 1.1) < 1e-9)
 check("restart commits language (hr)", app._language == "hr" and i18n.get_language() == "hr")
 saved = json.load(open(SETTINGS_FILE))

@@ -11,6 +11,8 @@ the caller falls back to a tray balloon (or simply skips the popup). The app
 itself never depends on notifications being available.
 """
 
+import html
+
 from PyQt6.QtCore import QObject, pyqtSlot, QMetaType
 
 # QtDBus ships with the pip PyQt6 wheel but can be a separate package on minimal
@@ -51,6 +53,7 @@ class Notifier(QObject):
         self._iface = None
         self._bus = None
         self._handlers: dict[int, callable] = {}   # notif_id → on_action(key)
+        self._markup = None    # daemon advertises body-markup? (asked on first send)
 
         if not _HAS_DBUS:
             return
@@ -100,10 +103,14 @@ class Notifier(QObject):
                 act.add(str(label), _QSTR)
             act.endArray()
 
+            body = str(body)
+            if self._body_markup():
+                body = html.escape(body, quote=False)
+
             msg = QDBusMessage.createMethodCall(
                 _NOTIFY_SERVICE, _NOTIFY_PATH, _NOTIFY_SERVICE, "Notify")
             msg.setArguments([
-                "Sticky Notes", rid, str(icon), str(summary), str(body),
+                "Sticky Notes", rid, str(icon), str(summary), body,
                 act, {}, int(timeout),
             ])
             reply = self._bus.call(msg)
@@ -120,6 +127,20 @@ class Notifier(QObject):
         except Exception as e:
             print(f"[notify] send failed: {e}")
             return None
+
+    def _body_markup(self) -> bool:
+        """Does the daemon treat the body as markup? GNOME does (body-markup):
+        it renders <b>/<i>/<u> and entities, so a note line "<b>Buy</b> &lt;3"
+        showed as bold "Buy <3" (review O-74). The body is the note's plain
+        text, so it is escaped for such a daemon; one without body-markup shows
+        the text literally and must get it untouched. Asked once, then cached."""
+        if self._markup is None:
+            try:
+                args = self._iface.call("GetCapabilities").arguments()
+                self._markup = "body-markup" in (args[0] if args else [])
+            except Exception:
+                self._markup = False
+        return self._markup
 
     # ── daemon signals ─────────────────────────────────────────────────────────
     # Received as the raw QDBusMessage and unpacked by hand. This sidesteps

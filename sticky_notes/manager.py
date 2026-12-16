@@ -96,6 +96,12 @@ class NotesManager(QWidget):
         self._apply_root_style()
         self._build_ui()
         self.refresh()
+        # Once per window, NOT in _build_ui: retheme() runs that again, and two
+        # equal shortcuts on one window are ambiguous to Qt — neither fired, so F1
+        # was dead after the first theme change (review 2026-12 K-177).
+        self._sc_help = QShortcut(QKeySequence("F1"), self)
+        self._sc_help.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        self._sc_help.activated.connect(self.app_ref.show_shortcuts)
 
     def _apply_root_style(self):
         """The Manager's root stylesheet. Its `QWidget` rule cascades into
@@ -291,10 +297,6 @@ class NotesManager(QWidget):
 
         self.tabs.currentChanged.connect(self._on_tab_changed)
         self._on_tab_changed(0)
-
-        self._sc_help = QShortcut(QKeySequence("F1"), self)
-        self._sc_help.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
-        self._sc_help.activated.connect(self.app_ref.show_shortcuts)
 
     def _on_tab_changed(self, index: int):
         is_active  = (index == 0)

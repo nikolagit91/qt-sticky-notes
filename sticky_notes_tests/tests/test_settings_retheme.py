@@ -60,13 +60,15 @@ def restart_btn(d):
 rb = restart_btn(same_dialog)
 check("restart button hidden after a theme change", rb is not None and not rb.isVisible())
 
-# simulate a scale/language change: set the flag + rebuild → hint survives
-app._pending_restart = True
+# a staged scale change + rebuild → hint survives. Staged VALUE, not the bare
+# _pending_restart flag: the rebuild derives the flag from what is staged (O-77).
+app._pending_ui_scale = 1.1
 same_dialog._retheme()
 settle()
 rb = restart_btn(same_dialog)
-check("restart hint survives a rebuild when _pending_restart is set",
+check("restart hint survives a rebuild when a scale change is staged",
       rb is not None and not rb.isHidden())
+app._pending_ui_scale = None
 
 app._theme = "light"; theme.apply_theme("light")
 print(f"\n{len(fails)} FAIL" if fails else "\nALL PASS")

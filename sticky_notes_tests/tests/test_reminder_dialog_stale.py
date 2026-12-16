@@ -90,6 +90,57 @@ dlg = open_dlg()
 btn(dlg, "Set").click()
 check("podsjetnik „sada” postavljen", note._reminder is not None)
 check("dijalog zatvoren", not dlg.isVisible())
+QApplication.processEvents()
+
+# T40 (review 2026-12, prolaz 6): „Remove reminder” samo uz postojeći podsjetnik,
+# i budući datum ne ograničava sat (od 00:00).
+print("„Remove reminder” i najmanje vrijeme za budući datum")
+dlg = open_dlg()
+check("s podsjetnikom: „Remove reminder” prikazan", btn(dlg, "Remove reminder").isVisibleTo(dlg))
+btn(dlg, "Remove reminder").click()
+check("„Remove reminder” ukloni podsjetnik i zatvori dijalog",
+      note._reminder is None and not dlg.isVisible())
+QApplication.processEvents()
+dlg = open_dlg()
+# gumb postoji uvijek (O-80: dijalog prati podsjetnik dok je otvoren) — mjeri se je li
+# prikazan; skriva se okvir oko njega, pa isVisibleTo(dlg), ne isHidden() gumba
+check("bez podsjetnika: „Remove reminder” nije prikazan",
+      not any(b.isVisibleTo(dlg) for b in dlg.findChildren(QPushButton) if b.text() == "Remove reminder"))
+de = dlg.findChildren(QDateEdit)[0]; te = dlg.findChildren(QTimeEdit)[0]
+de.setDate(QDate.currentDate().addDays(1))
+check("sutra: najmanje vrijeme je 00:00", te.minimumTime().toString("HH:mm") == "00:00")
+dlg.close(); QApplication.processEvents()
+
+# O-80 (review 2026-12, prolaz 6): dijalog je nemodalan; podsjetnik koji okine dok je
+# otvoren nestane, a dijalog je i dalje pokazivao „Current: …” i „Remove reminder”.
+print("Podsjetnik okine / odgodi se dok je dijalog otvoren")
+import sticky_notes.reminders as rem
+from sticky_notes.i18n import tr
+rem._play_alarm_sound = lambda: None          # bez zvuka na korisnikovom računalu
+from PyQt6.QtWidgets import QLabel
+from sticky_notes.i18n import format_datetime
+def current_lbl(dlg):
+    return [l for l in dlg.findChildren(QLabel) if l.text().startswith("Current")]
+note.set_reminder(time.time() + 3600)
+dlg = open_dlg()
+cur = current_lbl(dlg)          # the label OBJECT: hidden it has no text to find it by
+check("otvoren s podsjetnikom: „Current” i „Remove reminder” prikazani",
+      len(cur) == 1 and cur[0].isVisibleTo(dlg) and btn(dlg, "Remove reminder").isVisibleTo(dlg))
+note._reminder = time.time() - 1               # došlo vrijeme
+app._reminders._tick()
+QApplication.processEvents()
+check("okinuo: podsjetnika nema", note._reminder is None)
+check("okinuo: dijalog i dalje otvoren", dlg.isVisible())
+check("okinuo: „Current” skriven", len(cur) == 1 and not cur[0].isVisibleTo(dlg))
+check("okinuo: „Remove reminder” skriven", not btn(dlg, "Remove reminder").isVisibleTo(dlg))
+app._reminders._on_action(note.note_id, "snooze")
+QApplication.processEvents()
+want = tr("Current: ") + format_datetime(note._reminder) if note._reminder else None
+check("odgođen: „Current” pokazuje NOVO vrijeme",
+      note._reminder is not None and any(l.isVisibleTo(dlg) and l.text() == want for l in current_lbl(dlg)))
+check("odgođen: „Remove reminder” opet prikazan", btn(dlg, "Remove reminder").isVisibleTo(dlg))
+dlg.close(); QApplication.processEvents()
+note.set_reminder(None)
 
 print(f"\n{len(fails)} FAIL" if fails else "\nALL PASS")
 sys.exit(1 if fails else 0)

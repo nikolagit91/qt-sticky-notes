@@ -104,10 +104,12 @@ class NoteDialogsMixin:
             self.set_reminder(dt.timestamp())
             dlg.accept()
 
-        if self._reminder is not None:
-            lbl = QLabel(tr("Current: ") + format_datetime(self._reminder))
-            lbl.setStyleSheet(UI.VALUE_STYLE)
-            v.addWidget(lbl)
+        # Built always, shown only while there is a reminder: the dialog is
+        # modeless, and a reminder that fired (or was snoozed) while it was open
+        # kept showing "Current: …" and "Remove reminder" (review O-80).
+        cur_lbl = QLabel()
+        cur_lbl.setStyleSheet(UI.VALUE_STYLE)
+        v.addWidget(cur_lbl)
 
         quick_lbl = QLabel(tr("Quick options:"))
         quick_lbl.setStyleSheet(UI.LABEL_STYLE)
@@ -225,12 +227,22 @@ class NoteDialogsMixin:
         set_btn.setDefault(True)
         v.addWidget(set_btn)
 
-        if self._reminder is not None:
-            v.addSpacing(4)
-            rm = QPushButton(tr("Remove reminder"))
-            rm.setStyleSheet(_btn_secondary())
-            rm.clicked.connect(lambda: (self.set_reminder(None), dlg.accept()))
-            v.addWidget(rm)
+        rm_box = QWidget()                  # carries the 4 px gap with the button
+        rm_lay = QVBoxLayout(rm_box)
+        rm_lay.setContentsMargins(0, 4, 0, 0)
+        rm = QPushButton(tr("Remove reminder"))
+        rm.setStyleSheet(_btn_secondary())
+        rm.clicked.connect(lambda: (self.set_reminder(None), dlg.accept()))
+        rm_lay.addWidget(rm)
+        v.addWidget(rm_box)
+
+        def _sync_current():
+            has = self._reminder is not None
+            cur_lbl.setText(tr("Current: ") + format_datetime(self._reminder) if has else "")
+            cur_lbl.setVisible(has)
+            rm_box.setVisible(has)
+        dlg._sync_current = _sync_current   # set_reminder() calls it while open
+        _sync_current()
 
         self._reminder_dlg = dlg
         dlg.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)

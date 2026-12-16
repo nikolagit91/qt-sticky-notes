@@ -19,6 +19,7 @@ from PyQt6.QtGui import (
     QTextListFormat, QTextCharFormat, QTextBlockFormat, QTextCursor,
     QTextFormat, QShortcut, QKeySequence,
 )
+from PyQt6 import sip
 
 from .config import ARCHIVE_LIMIT, FONT_SIZE_MIN, FONT_SIZE_MAX
 from .icons import (
@@ -64,6 +65,19 @@ def _keeps_done_look(method):
     return wrapper
 
 
+def _order_time(value):
+    """A persisted pin / favourite time as a number. Text or null (hand edit, another
+    tool, an imported file) loaded fine, but the Manager sorts by it: one such note
+    and the Manager never opened again, without a word (review 2026-12 K-176). Only
+    an order, not content — unusable → 0, instead of refusing the note (cf. K-99)."""
+    if not isinstance(value, (int, float)):
+        try:
+            value = float(value)
+        except (TypeError, ValueError):
+            return 0.0
+    return value if value == value else 0.0      # NaN has no place in an order
+
+
 # Consistent typography for the note's own dialogs (reminder, rename) so they
 # match the rest of the app's 13px dialogs instead of inheriting the larger
 # point-sized note font.
@@ -106,7 +120,7 @@ class StickyNote(NoteDialogsMixin, QWidget):
         d = NoteData.from_dict(_raw)
         self.locked       = False
         self._pinned      = d.pinned
-        self._pin_time    = d.pin_time  # must be set before _build_ui
+        self._pin_time    = _order_time(d.pin_time)  # must be set before _build_ui
         # Favorite drives "float to top of the Manager list"; Pin is now purely
         # desktop always-on-top. One-time migration: notes saved before
         # favorites existed have no "favorite" key, so an already-pinned note
@@ -114,12 +128,16 @@ class StickyNote(NoteDialogsMixin, QWidget):
         # carrying pin_time over as fav_time so the order is unchanged.
         if "favorite" in _raw:
             self._favorite = d.favorite
-            self._fav_time = d.fav_time
+            self._fav_time = _order_time(d.fav_time)
         else:
             self._favorite = self._pinned
             self._fav_time = self._pin_time
         self._hidden      = d.hidden     # user hid it (eye/X); persists across restarts
-        self._reminder    = d.reminder   # epoch seconds, or None
+        # Epoch seconds, or None. A time stored as TEXT (hand edit, another tool)
+        # opened its note but then raised in every reminder tick, so no reminder
+        # after it fired (review K-174). Text that is no number raises here: the
+        # loader keeps such a record unchanged and tells the user (K-99).
+        self._reminder    = float(d.reminder) if isinstance(d.reminder, str) else d.reminder
         self._title       = d.title      # custom name; "" = auto (first line)
         self._color_light = "#fff59d"
         self._color_dark  = ""
@@ -938,14 +956,17 @@ class StickyNote(NoteDialogsMixin, QWidget):
         bell, and persist. Called by the dialog and by the scheduler on fire/snooze."""
         self._reminder = when
         self._refresh_reminder_ui()
+        # An open reminder dialog shows the reminder as it is now (review O-80).
+        dlg = getattr(self, "_reminder_dlg", None)
+        if dlg is not None and not sip.isdeleted(dlg):
+            dlg._sync_current()
         self.app_ref.save_notes()
 
     def reminder_preview(self) -> str:
-        """First non-empty line of the note, for the notification body."""
-        for line in self.text_edit.toPlainText().splitlines():
-            if line.strip():
-                return line.strip()[:80]
-        return tr("(empty note)")
+        """First non-empty line of the note, for the notification body — read
+        like the automatic title, so a checklist line gives "Buy milk", not
+        "☐ Buy milk" (review O-74)."""
+        return self._first_line()[:80] or tr("(empty note)")
 
     # ── Title / name ───────────────────────────────────────────────────────────
     def _first_line(self) -> str:

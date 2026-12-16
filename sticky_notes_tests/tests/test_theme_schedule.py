@@ -35,6 +35,7 @@ S2, E2 = M(9, 0), M(17, 0)
 check("12:00 dark u dnevnom periodu",  scheduled_theme(M(12, 0), S2, E2) == "dark")
 check("08:59 light prije pocetka",     scheduled_theme(M(8, 59), S2, E2) == "light")
 check("17:00 light na kraju (isklj.)", scheduled_theme(M(17, 0), S2, E2) == "light")
+check("09:00 dark na pocetku (ukljuc.)", scheduled_theme(M(9, 0), S2, E2) == "dark")   # T43
 
 # ── prazan period ────────────────────────────────────────────────────────────
 check("start == end -> uvijek light (u tom trenutku)",
@@ -50,6 +51,10 @@ check("broj umjesto stringa -> fallback", coerce_hhmm(80, "07:00") == "07:00")
 check("None -> fallback",             coerce_hhmm(None, "07:00") == "07:00")
 check("smece -> fallback",            coerce_hhmm("abc", "07:00") == "07:00")
 check("prazno -> fallback",           coerce_hhmm("", "07:00") == "07:00")
+# T43 (review 2026-12, prolaz 6): rub raspona — 23:59 je zadnja valjana minuta
+check("23:59 valjano (rub)",          coerce_hhmm("23:59", "07:00") == "23:59")
+check("24:00 -> fallback",            coerce_hhmm("24:00", "07:00") == "07:00")
+check("12:60 -> fallback",            coerce_hhmm("12:60", "07:00") == "07:00")
 
 # ── scheduled_theme_now: injektiran sat + otporan na kriva vremena ───────────
 noon  = datetime(2026, 7, 20, 12, 0)
@@ -60,6 +65,13 @@ check("kriva vremena padnu na default 20-07 (23h -> dark)",
       scheduled_theme_now("smece", None, now=night) == "dark")
 check("kriva vremena padnu na default 20-07 (12h -> light)",
       scheduled_theme_now("smece", None, now=noon) == "light")
+# T43: sat se pretvara u minute kao sat*60 + minuta. 10:00 je PRIJE 10:05 (light);
+# s krivim mnoziteljem (npr. *61) 10:00 bi postalo 10:10 i palo u tamni period.
+ten = datetime(2026, 7, 20, 10, 0)
+check("10:00 uz 10:05-11:00 -> light (tocan sat)",
+      scheduled_theme_now("10:05", "11:00", now=ten) == "light")
+check("10:59 uz 10:05-11:00 -> dark",
+      scheduled_theme_now("10:05", "11:00", now=datetime(2026, 7, 20, 10, 59)) == "dark")
 
 print(f"\n{len(fails)} FAIL" if fails else "\nALL PASS")
 sys.exit(1 if fails else 0)
