@@ -26,6 +26,11 @@ APP_VERSION = "1.0"
 FONT_SIZE_MIN = 8
 FONT_SIZE_MAX = 96
 
+# The longest side of a note READ FROM A FILE: a 5K monitor's width. Without a
+# limit a damaged or foreign file could ask for 14,000 x 14,000 px — 836 MB of
+# memory, at every start (review 2026-12 K-182).
+MAX_NOTE_SIDE = 5120
+
 # ── Donations ─────────────────────────────────────────────────────────────────
 # Shown as the "Buy me a coffee" button in the About dialog.
 DONATE_URL = "https://ko-fi.com/G2A425K6GE"

@@ -221,6 +221,7 @@ class StickyNotesApp(StorageMixin, SettingsMixin, TrayMixin, QApplication):
         # At a GNOME logout the session manager makes Qt call quit() itself,
         # bypassing quit_app (measured, review 2026-12 O-63/O-66).
         self.aboutToQuit.connect(self._flush_to_disk)
+        self.aboutToQuit.connect(self._stop_press_listener)
 
         signal.signal(signal.SIGTERM, self._handle_signal)
         signal.signal(signal.SIGINT,  self._handle_signal)
@@ -304,7 +305,7 @@ class StickyNotesApp(StorageMixin, SettingsMixin, TrayMixin, QApplication):
         QTimer.singleShot(0, self._quit_now)
 
     # ── Tray ──────────────────────────────────────────────────────────────────
-    def create_new_note(self, content: str = "", color: str = None, color_dark: str = None, width: int = None, height: int = None, origin: "StickyNote" = None) -> "StickyNote":
+    def create_new_note(self, content: str = "", color: str = None, color_dark: str = None, width: int = None, height: int = None, origin: "StickyNote" = None, font_family: str = "") -> "StickyNote":
         if len(self.notes) >= ACTIVE_LIMIT:
             msg = QMessageBox()
             msg.setWindowTitle(tr("Limit Reached"))
@@ -319,7 +320,7 @@ class StickyNotesApp(StorageMixin, SettingsMixin, TrayMixin, QApplication):
         # _effective_color renders as the dark default (#2b2b30) in dark mode — so a
         # new note is right in whichever mode it's created, no theme check needed.
         data = {"content": content, "color": color or "#fff59d",
-                "color_dark": color_dark or "", "geometry": [0, 0, w, h]}
+                "color_dark": color_dark or "", "geometry": [0, 0, w, h], "font_family": font_family}
         note = StickyNote(self, data=data)
         self.notes[note.note_id] = note
         # Apply default font only on empty notes — don't override existing HTML formatting
@@ -764,6 +765,13 @@ class StickyNotesApp(StorageMixin, SettingsMixin, TrayMixin, QApplication):
         elif not needed and self._tray_filter_on:
             self.removeEventFilter(self)
             self._tray_filter_on = False
+
+    def _stop_press_listener(self):
+        """Leaving for good: PyQt now deletes every object left, and a listener
+        still on would hear each dying window and sometimes crash that clean-up
+        (review 2026-12 O-118). _tray_filter_on stays as it is, so nothing can
+        turn the listener on again."""
+        self.removeEventFilter(self)
 
     def _drop_note(self, note):
         """Send one note to the bottom of the stack (behind every app window)

@@ -73,12 +73,25 @@ out = txt(n)
 check("web link s tekstom: „tekst (adresa)”",
       out == "vidi klikni ovdje (https://example.org/upute) danas\n", repr(out))
 
+# 2b) tekst je adresa, ali DRUGA (razlikuju se tek iza drugog „://”) → vidi se prava (T49)
+n, te = note()
+paste(te, html='<p><a href="https://a.example/?u=http://prava.example">https://a.example/?u=http://druga.example</a></p>',
+      text="https://a.example/?u=http://druga.example")
+out = txt(n)
+check("tekst linka je druga adresa → ispisana i prava",
+      out == "https://a.example/?u=http://druga.example (https://a.example/?u=http://prava.example)\n", repr(out))
+
 # 3) zalijepljena adresa / „www.” → bez ponavljanja
 n, te = note()
 paste(te, text="https://example.org/a i www.example.com/b")
 out = txt(n)
 check("adresa kao tekst se ne ponavlja",
       out == "https://example.org/a i www.example.com/b\n", repr(out))
+n, te = note()
+paste(te, text="www.google.com/url?q=https://example.com")
+out = txt(n)
+check("„www.” adresa s „://” unutra se ne ponavlja (O-98)",
+      out == "www.google.com/url?q=https://example.com\n", repr(out))
 
 # 4) dio linka podebljan (dva fragmenta istog linka) → adresa jednom
 n, te = note()
@@ -96,6 +109,14 @@ n._toggle_checklist(); QApplication.processEvents()
 paste(te, urls=[QUrl.fromLocalFile(MAPA)])
 out = txt(n)
 check("checklista: „[ ] ime (putanja)”", out == f"[ ] Projekti ({MAPA})\n", repr(out))
+
+# 6) pola emojija (pokvaren HTML): izvoz nije uspio i ispraznio je postojeću datoteku (K-191)
+for h, want in (("<p>prije &#55357; poslije \U0001f600</p>", "prije \ufffd poslije \U0001f600\n"),):
+    n, te = note(); paste(te, html=h)
+    open(OUT, "w").write("stari sadrzaj"); said = []
+    QMessageBox.warning = staticmethod(lambda *a, **k: said.append(a[2]))
+    n._export_as("txt"); got = open(OUT, encoding="utf-8").read()
+    check("pola emojija: izvoz uspije", got == want and not said, (got, said))
 
 print(f"\n{len(fails)} FAIL" if fails else "\nALL PASS")
 sys.exit(1 if fails else 0)

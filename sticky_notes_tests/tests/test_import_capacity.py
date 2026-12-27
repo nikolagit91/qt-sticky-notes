@@ -85,8 +85,9 @@ json.dump([{"id": "a", "content": "dobra", "geometry": [1, 1, 300, 200]},
            {"id": "c", "content": "dobra 2", "geometry": [1, 1, 300, 200]}],
           open(EXPORT, "w", encoding="utf-8"))
 run_import()
-check("preskočen pokvaren zapis: uvezene 2, poruka kaže 2",
-      len(app.notes) == 2 and infos == [imported_msg(2)])
+check("preskočen pokvaren zapis: uvezene 2, poruka kaže 2 i da 1 nije (K-181)",
+      len(app.notes) == 2 and not infos and len(warns) == 1
+      and warns[0] == imported_msg(2) + "\nCould not be imported: 1")
 
 print(f"\n{len(fails)} FAIL" if fails else "\nALL PASS")
 sys.exit(1 if fails else 0)

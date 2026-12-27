@@ -34,6 +34,8 @@ check("prazan tekst -> prazan snippet", make_snippet("", "x") == "")
 long = "rijec " * 50                                   # ~300 znakova
 head = make_snippet(long, "")
 check("bez upita: pocetak + elipsa", head.endswith("…") and head.startswith("rijec"))
+check("bez upita: 80 znakova pocetka (review 2026-12 T49)", head == " ".join(long.split())[:80] + "…")
+check("pojma nema: isto pocetak", make_snippet(long, "nema toga") == head)
 s = make_snippet("A" * 100 + " CILJ " + "B" * 100, "CILJ")
 check("pogodak je u snippetu", "CILJ" in s)
 check("elipse s obje strane centriranog pogotka", s.startswith("…") and s.endswith("…"))

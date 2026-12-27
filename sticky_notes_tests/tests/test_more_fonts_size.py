@@ -98,7 +98,7 @@ for style in (QTextListFormat.Style.ListDisc, QTextListFormat.Style.ListDecimal)
 lines("Naslov"); select_all(); n._apply_font_size(30, te.textCursor()); settle(); select_all()
 n._update_toolbar_state(); dialog(lambda f: None); n._open_full_font_picker(); settle()
 check("dialog opens at the selection's size", seen.get("size") == 30, seen)
-check("dialog opens at the note's family", seen.get("family") == n._current_font_family, seen)
+check("dialog opens at the family shown", seen.get("family") == n._shown_font_family, seen)
 
 # 3) only the family changed: the size stays
 lines("Naslov"); select_all(); n._apply_font_size(30, te.textCursor()); settle(); select_all()

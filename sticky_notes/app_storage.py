@@ -10,6 +10,7 @@ import os
 import re
 import json
 import shutil
+import stat
 import time
 import uuid
 import datetime
@@ -20,6 +21,8 @@ from PyQt6.QtWidgets import QFileDialog, QMessageBox
 from .config import DATA_DIR, DATA_FILE, TRASH_FILE, ARCHIVE_FILE, ACTIVE_LIMIT
 from .i18n import tr, translate_yes_no
 from .note import StickyNote
+from .note_dialogs import export_path
+from .note_model import repaired, usable_id
 
 BACKUP_DIR = os.path.join(DATA_DIR, "backups")
 MAX_BACKUP_GENERATIONS = 5
@@ -55,6 +58,19 @@ class _WarningBox(QMessageBox):
         super().keyPressEvent(event)
 
 
+def _put_in_place(tmp, path):
+    """os.replace `tmp` onto the data file `path`, keeping the permissions that
+    file has: one set to "only me" (600) was readable by everyone after the
+    next save, because the .tmp has the default ones (review 2026-12 O-91)."""
+    try:
+        # Always read/write for the owner: a .tmp left behind by a crash has to
+        # be writable again at the next save.
+        os.chmod(tmp, stat.S_IMODE(os.stat(path).st_mode) | 0o600)
+    except OSError:
+        pass        # a new file, or a disk without permissions
+    os.replace(tmp, path)
+
+
 def _write_json(path, data):
     """Write `data` as JSON to `path`: every notes/trash/archive save and export.
 
@@ -71,7 +87,7 @@ def _write_json(path, data):
     tmp = path + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         f.write(text)
-    os.replace(tmp, path)
+    _put_in_place(tmp, path)
 
 
 class StorageMixin:
@@ -104,7 +120,7 @@ class StorageMixin:
                 # save costs nothing extra) rather than being dropped.
                 previous = {d.get("id"): d
                             for d in (self._try_read_list(DATA_FILE) or [])
-                            if isinstance(d, dict)}
+                            if isinstance(d, dict) and usable_id(d.get("id"))}
                 for nid, err in failed:
                     print(f"[save] skipping unserializable note {nid}: {err}")
                     if nid in previous:
@@ -129,6 +145,7 @@ class StorageMixin:
             tr("JSON Files (*.json)")
         )
         self._trim_memory()   # return file dialog memory to OS
+        path = path and export_path(parent, path, "json")   # Import lists *.json only (O-93)
         if not path:
             return
         try:
@@ -255,8 +272,14 @@ class StorageMixin:
 
         self.save_notes()
         self._refresh_manager()
-        QMessageBox.information(parent, tr("Import Complete"),
-            tr("Notes imported: {}").format(imported))
+        done, skipped = tr("Notes imported: {}").format(imported), len(data) - imported
+        if not skipped:
+            QMessageBox.information(parent, tr("Import Complete"), done)
+            return
+        # Said out loud: only the terminal knew, and whoever deletes the file
+        # after "Import Complete" loses the rest (review 2026-12 K-181).
+        QMessageBox.warning(parent, tr("Import Complete") if imported else tr("Import Failed"),
+            done + "\n" + tr("Could not be imported: {}").format(skipped))
 
     def _force_backup(self, automatic=False):
         """Create a NEW backup generation now — the "Backup Now" button, and
@@ -512,7 +535,7 @@ class StorageMixin:
                 tmp = dst + ".tmp"
                 with open(tmp, "wb") as f:
                     f.write(payload[prefix])
-                os.replace(tmp, dst)
+                _put_in_place(tmp, dst)
         except Exception as e:
             print(f"[backup] restore write error: {e}")
             return False
@@ -612,12 +635,18 @@ class StorageMixin:
         # A record that can't become a note is skipped, but kept as-is so
         # _do_save writes it back instead of silently deleting it (K-99).
         self._unloaded_notes = []
+        taken = set()
         for nd in data:
             if not isinstance(nd, dict):
                 print("[load] skipping malformed note entry (not an object)")
                 continue
+            # An unusable id, or one a note before it has, gives way to a new one, as
+            # in the Archive and Trash. With one id twice only the later note was
+            # saved; the first left the file without a word (review 2026-12 O-97).
+            nid = nd.get("id") if usable_id(nd.get("id"), taken) else None
+            taken.add(nid)
             try:
-                note = StickyNote(self, nd.get("id"), nd)
+                note = StickyNote(self, nid, nd)
                 # Saved on a monitor that isn't connected now (e.g. a laptop
                 # started without its external screen) → clamp onto the primary
                 # one; a note that is even partly visible is left alone.
@@ -641,12 +670,24 @@ class StorageMixin:
         here: active wins over Archive and Trash, Archive over Trash. Without
         this, restoring the leftover opened a second window of the same note
         and only one of the two was ever saved."""
-        active = set(self.notes) | {d.get("id") for d in self._unloaded_notes}
+        # An unloaded record is kept as it was, so its id can be anything: a list in
+        # this set stopped the app from starting (review 2026-12 K-231).
+        active = set(self.notes) | {d.get("id") for d in self._unloaded_notes
+                                    if usable_id(d.get("id"))}
         archived = {d.get("id") for d in self.archived_notes}
         active.discard(None); archived.discard(None)
         self.archived_notes = [d for d in self.archived_notes if d.get("id") not in active]
         self.trash_notes = [d for d in self.trash_notes
                             if d.get("id") not in active and d.get("id") not in archived]
+
+    @staticmethod
+    def _usable_records(data):
+        """The records of the Archive / Trash file, damaged ones repaired (K-192)."""
+        out = []
+        for d in data:
+            if isinstance(d, dict):
+                out.append(repaired(d, [r["id"] for r in out]))
+        return out
 
     def _save_trash_notes(self):
         try:
@@ -658,7 +699,7 @@ class StorageMixin:
 
     def _load_trash_notes(self):
         data, _ = self._read_json_list(TRASH_FILE, "trash")
-        self.trash_notes = [d for d in data if isinstance(d, dict)]
+        self.trash_notes = self._usable_records(data)
 
     def _save_archived_notes(self):
         try:
@@ -670,7 +711,7 @@ class StorageMixin:
 
     def _load_archived_notes(self):
         data, _ = self._read_json_list(ARCHIVE_FILE, "archive")
-        self.archived_notes = [d for d in data if isinstance(d, dict)]
+        self.archived_notes = self._usable_records(data)
 
     def _write_ok(self, path):
         self._failed_writes.discard(path)

@@ -1,12 +1,12 @@
 """Shared note-search helpers used by both the Notes Manager and the global
 quick-search palette, so matching behaves identically in both places.
 
-Kept deliberately small and dependency-light (only QTextDocument, to render a
+Kept deliberately small and dependency-light (only a QTextDocument, to render a
 stored note's HTML to plain text) so the matching logic lives in exactly one
 place rather than being duplicated and drifting apart.
 """
 
-from PyQt6.QtGui import QTextDocument
+from .safe_doc import SafeDocument
 
 
 def note_search_text(data: dict, note) -> str:
@@ -16,7 +16,7 @@ def note_search_text(data: dict, note) -> str:
     if note is not None:
         body = note.text_edit.toPlainText()
     else:
-        doc = QTextDocument()
+        doc = SafeDocument()
         doc.setHtml(data.get("content", ""))
         body = doc.toPlainText()
     return (body + " " + data.get("title", "")).lower()

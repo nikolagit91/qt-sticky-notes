@@ -6,20 +6,47 @@ All dependencies come from neutral modules (theme / i18n / PyQt6), so there is
 no import cycle with note.py.
 """
 import datetime
+import os
 
 from PyQt6.QtWidgets import (
     QDialog, QVBoxLayout, QHBoxLayout, QGridLayout, QWidget,
     QLabel, QLineEdit, QPushButton, QFontDialog,
     QSpinBox, QFrame, QColorDialog, QDateEdit, QTimeEdit,
+    QMessageBox,
 )
 from PyQt6.QtCore import Qt, QDateTime, QDate, QTime
 from PyQt6.QtGui import QFont, QColor
 
 from .config import FONT_SIZE_MIN, FONT_SIZE_MAX
-from .i18n import tr, format_datetime, date_time_formats
+from .i18n import tr, format_datetime, date_time_formats, translate_yes_no
 from .theme import (
     UI, _btn_primary, _btn_secondary, note_ink, text_palette,
 )
+
+
+def export_path(parent, path: str, ext: str):
+    """The file an export writes to: `path` from the save dialog, with ".ext"
+    added when it doesn't end in it („biljeska.v2” has an extension, but not
+    this one — O-52), or None when the user decides against it. The dialog asked
+    about the name AS TYPED, so a file that has the COMPLETED name was replaced
+    without a question (review 2026-12 K-179) — ask here."""
+    if path.lower().endswith(f".{ext}"):
+        return path
+    path += f".{ext}"
+    if not os.path.exists(path):
+        return path
+    box = QMessageBox(parent)
+    box.setWindowTitle(tr("Export"))
+    box.setIcon(QMessageBox.Icon.Warning)
+    box.setTextFormat(Qt.TextFormat.PlainText)      # a file name, never HTML
+    box.setText(tr('A file named "{}" already exists. Replace it?').format(os.path.basename(path)))
+    box.setStandardButtons(QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No)
+    box.setDefaultButton(QMessageBox.StandardButton.No)
+    translate_yes_no(box)
+    choice = box.exec()
+    box.deleteLater()
+    return path if choice == QMessageBox.StandardButton.Yes else None
+
 
 def _dialog_style() -> str:
     """Root style for the note's rename/reminder dialogs, read live from the
@@ -265,11 +292,12 @@ class NoteDialogsMixin:
         layout.setContentsMargins(6, 6, 6, 6)
         layout.setSpacing(2)
 
+        current = self._unnamed_font() or self._shown_font_family   # as the button (O-126)
         for label, family in self.QUICK_FONTS:
             btn = QPushButton(label)
             btn.setFixedHeight(28)
             btn.setFont(QFont(family, 12))
-            if family == self._current_font_family:
+            if family == current:
                 btn.setProperty("current", "true")
                 btn.style().unpolish(btn)
                 btn.style().polish(btn)
@@ -302,7 +330,7 @@ class NoteDialogsMixin:
         # Opens at the family and size the toolbar shows (the selection's / the
         # caret's): it opened at the default font's size, so changing only the
         # family shrank a 30pt heading to it (review 2026-12 K-148).
-        start = QFont(self._current_font_family)
+        start = QFont(self._unnamed_font() or self._shown_font_family)
         start_size = int(self.font_size_label.text())
         start.setPointSize(start_size)
         font, ok = QFontDialog.getFont(

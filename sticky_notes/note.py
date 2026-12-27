@@ -21,7 +21,7 @@ from PyQt6.QtGui import (
 )
 from PyQt6 import sip
 
-from .config import ARCHIVE_LIMIT, FONT_SIZE_MIN, FONT_SIZE_MAX
+from .config import ARCHIVE_LIMIT, FONT_SIZE_MIN, FONT_SIZE_MAX, MAX_NOTE_SIDE
 from .icons import (
     _SVG_LOCKED, _SVG_UNLOCKED, _SVG_PIN, _SVG_TOOLBAR, _SVG_BELL,
     _make_lock_icon, _set_btn_icon, _HAS_SVG,
@@ -35,8 +35,8 @@ from .theme import (
     palette_real, display_colour,
 )
 from .widgets import (NoteTextEdit, NoteHeader, CHECK_EMPTY, CHECK_DONE,
-                      LIST_INDENT_WIDTH)
-from .note_dialogs import NoteDialogsMixin
+                      LIST_INDENT_WIDTH, without_cell_code_marker, table_cell)
+from .note_dialogs import NoteDialogsMixin, export_path
 from .note_model import NoteData
 from . import export
 from . import x11
@@ -182,12 +182,17 @@ class StickyNote(NoteDialogsMixin, QWidget):
             self.text_edit.blockSignals(True)
             content      = d.content
             content_type = d.content_type
-            if content_type == "html":
-                self.text_edit.setHtml(content)
-            elif content.strip().startswith("<"):
-                self.text_edit.setHtml(content)   # legacy fallback
+            if content_type == "html" or content.strip().startswith("<"):   # (legacy fallback)
+                # A note saved with the code marker on a cell (K-209).
+                self.text_edit.setHtml(without_cell_code_marker(content))
             else:
                 self.text_edit.setPlainText(content)
+            self.text_edit.drop_pictures()
+            self.text_edit.join_split_links()
+            self.text_edit.uncode_list_items()
+            # A list marker the size of its item's first letter, as while typing:
+            # the saved <li> can't always carry it (review 2026-12 K-206).
+            self.text_edit.size_markers_to_text(0, self.text_edit.document().characterCount() - 1)
             self.text_edit.normalize_checkboxes()   # keep boxes neutral after reload
             self.text_edit.blockSignals(False)
 
@@ -199,13 +204,14 @@ class StickyNote(NoteDialogsMixin, QWidget):
             self.font_size_label.setText(str(self._font_size))
 
             saved_family = d.font_family
-            if saved_family:
-                self._current_font_family = saved_family
+            if saved_family and saved_family.strip():   # a blank name: none (K-230)
+                self._current_font_family = self._shown_font_family = saved_family
                 self.btn_font_family.setText(saved_family.split()[0][:6])
 
             geo = d.geometry
             if geo and len(geo) == 4:
-                self.setGeometry(*geo)
+                x, y, w, h = geo
+                self.setGeometry(x, y, min(w, MAX_NOTE_SIDE), min(h, MAX_NOTE_SIDE))
 
             self._apply_color()
             self._apply_state()
@@ -213,11 +219,26 @@ class StickyNote(NoteDialogsMixin, QWidget):
             # document → the light-note look it stores (the highlighter draws).
             self.text_edit.canonicalize_colours()
 
+        # setHtml left an explicit EMPTY typing format on the cursor, and a click
+        # where it already stands (the start) doesn't take it off: what was typed
+        # there had no size, font or bold (review 2026-12 K-242). A new cursor
+        # has none; it stands at the text, past a checklist box.
+        start = QTextCursor(self.text_edit.document())
+        start.setPosition(self.text_edit._text_start(start.block()))
+        self.text_edit.blockSignals(True)    # opening picks no font
+        self.text_edit.setTextCursor(start)
+        self.text_edit._sync_typing_font_to_caret()    # the first letter too (K-261)
+        self.text_edit.blockSignals(False)
+
         # Loading (setHtml + the re-ink/normalize passes) left undo steps: Ctrl+Z
         # right after opening reverted them — links turned Qt-blue #0000ff on a
         # dark note (measured on 8c968d7). A freshly loaded note has nothing of
         # the user's to undo yet.
         self.text_edit.document().clearUndoRedoStacks()
+        self.text_edit._note_first_line()    # a toolbar button may come before any key or click (O-123)
+        # The toolbar was read before the text: 13 and no B by a bold 24 pt line
+        # until the first click (review 2026-12 O-128).
+        self._update_toolbar_state()
 
         # The empty-note reset in _on_text_changed runs only on the TRANSITION to
         # empty — track where we start from.
@@ -265,6 +286,9 @@ class StickyNote(NoteDialogsMixin, QWidget):
         flags = Qt.WindowType.FramelessWindowHint | Qt.WindowType.Window
         self.setWindowFlags(flags)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        # Tooltips in an inactive note too: a tray raise makes only the last note
+        # active, and a link's address must show before a click (review O-99).
+        self.setAttribute(Qt.WidgetAttribute.WA_AlwaysShowToolTips)
         self.setMinimumSize(240, 168)
         self.resize(440, 300)
 
@@ -402,7 +426,11 @@ class StickyNote(NoteDialogsMixin, QWidget):
         self.btn_font_family.setFixedSize(46, 26)
         self.btn_font_family.setCheckable(False)
         self.btn_font_family.setToolTip(tr("Font family"))   # styled by _apply_ink()
-        self._current_font_family = self.app_ref._default_font_family
+        # The note's own font: what is typed gets it, and it is saved. Only a pick
+        # changes it. The one the button shows, the caret's text's, is apart: taken
+        # for the note's, a click in web text turned the note to Arial for good
+        # (review 2026-12 K-261).
+        self._current_font_family = self._shown_font_family = self.app_ref._default_font_family
         short = self._current_font_family.split()[0][:6]
         self.btn_font_family.setText(short)
 
@@ -1045,9 +1073,8 @@ class StickyNote(NoteDialogsMixin, QWidget):
 
     def _on_text_changed(self):
         # During construction/restore the document is transiently empty; running
-        # the empty-note cleanup then would stamp a default typing font that
-        # _update_toolbar_state writes back into _current_font_family, clobbering
-        # the note's saved family. The cleanup is only for USER-emptied notes.
+        # the empty-note cleanup then would stamp a default typing font. The cleanup
+        # is only for USER-emptied notes.
         if self._initializing:
             return
         # Reset only when the note BECOMES empty (the user deleted everything).
@@ -1141,12 +1168,16 @@ class StickyNote(NoteDialogsMixin, QWidget):
         # are always struck, so they never change the answer.
         doc = self.text_edit.document()
         c   = QTextCursor(doc)
-        for pos in range(cursor.selectionStart(), cursor.selectionEnd()):
+        for pos in (p for start, end, _ in self.text_edit.selected_ranges(cursor)
+                    for p in range(start, end)):
             if doc.characterAt(pos) == "\u2029":
                 continue
             # Underline skips links and checklist boxes (merge_format_preserving_
             # links) — a never-underlined box would make "all underlined?" False.
             if prop == "underline" and self.text_edit._link_or_box(pos):
+                continue
+            # Strike leaves out a checklist box and its space (unstrike_boxes).
+            if prop == "strike" and pos < self.text_edit._text_start(doc.findBlock(pos)):
                 continue
             c.setPosition(pos + 1)
             fmt = c.charFormat()
@@ -1182,7 +1213,7 @@ class StickyNote(NoteDialogsMixin, QWidget):
                                           or te._is_inline_code(te.currentCharFormat())):
             te.setFocus()
             return
-        self._current_font_family = family
+        self._current_font_family = self._shown_font_family = family
         self.text_edit.code_revert_family = family
         short = family.split()[0][:6]
         self.btn_font_family.setText(short)
@@ -1195,7 +1226,7 @@ class StickyNote(NoteDialogsMixin, QWidget):
         fmt = QTextCharFormat()
         fmt.setFontFamilies([family])
         cursor.beginEditBlock()
-        cursor.mergeCharFormat(fmt)
+        self.text_edit.merge_format(cursor, fmt)
         if cursor.hasSelection():
             # …and the code caught in the selection stays monospace, in the
             # same Ctrl+Z (both write only what differs).
@@ -1567,7 +1598,7 @@ class StickyNote(NoteDialogsMixin, QWidget):
         cursor = self.text_edit.textCursor()
         fmt = QTextCharFormat()
         fmt.setFontWeight(QFont.Weight.Normal if self._selection_all("bold") else QFont.Weight.Bold)
-        cursor.mergeCharFormat(fmt)
+        self.text_edit.merge_format(cursor, fmt)
         self.text_edit.setTextCursor(cursor)
         self._update_toolbar_state(prefer_current=True)
 
@@ -1577,7 +1608,7 @@ class StickyNote(NoteDialogsMixin, QWidget):
         cursor = self.text_edit.textCursor()
         fmt = QTextCharFormat()
         fmt.setFontItalic(not self._selection_all("italic"))
-        cursor.mergeCharFormat(fmt)
+        self.text_edit.merge_format(cursor, fmt)
         self.text_edit.setTextCursor(cursor)
         self._update_toolbar_state(prefer_current=True)
 
@@ -1587,7 +1618,13 @@ class StickyNote(NoteDialogsMixin, QWidget):
         cursor = self.text_edit.textCursor()
         fmt = QTextCharFormat()
         fmt.setFontStrikeOut(not self._selection_all("strike"))
-        cursor.mergeCharFormat(fmt)
+        if cursor.hasSelection():
+            cursor.beginEditBlock()
+            self.text_edit.merge_format(cursor, fmt)
+            self.text_edit.unstrike_boxes()      # in the same Ctrl+Z
+            cursor.endEditBlock()
+        else:
+            cursor.mergeCharFormat(fmt)
         self.text_edit.setTextCursor(cursor)
         self._update_toolbar_state(prefer_current=True)
 
@@ -1619,93 +1656,12 @@ class StickyNote(NoteDialogsMixin, QWidget):
                 # Checklist rows become bullet items, never both (K-46) — before
                 # the positions are read: the boxes go, the cursor follows.
                 self.text_edit.strip_check_rows()
-            start  = cursor.selectionStart()
-            # Not a line the selection only reaches the START of — the lines
-            # the toolbar judged; createList took it (review 2026-11 K-47).
-            end    = self.text_edit.selection_line_end()
-            span = QTextCursor(cursor)
-            span.setPosition(start)
-            span.setPosition(end, QTextCursor.MoveMode.KeepAnchor)
-
-            c = self.text_edit.textCursor()
-            c.setPosition(start)
-
-            if style is None:
-                # Remove list — detach each block from QTextList
-                c.setPosition(start)
-                while True:
-                    lst = c.currentList()
-                    if lst:
-                        lst.remove(c.block())
-                    block_fmt = c.blockFormat()
-                    block_fmt.setIndent(0)
-                    c.setBlockFormat(block_fmt)
-                    if c.block().position() + c.block().length() > end:
-                        break
-                    if not c.movePosition(c.MoveOperation.NextBlock):
-                        break
-                self.text_edit.setPlaceholderText(tr("Write your note here…"))
-            else:
-                fmt = QTextListFormat()
-                fmt.setStyle(style)
-                # The size about to be typed (the box's number) — for an EMPTY item's marker.
-                typing_size = self._effective_point_size(
-                    self.text_edit.currentCharFormat())
-                existing = c.currentList()
-                if existing and existing.itemNumber(c.block()) == 0:
-                    # The FIRST item of a list / sub-list: there is no item
-                    # above to nest under — the style changes in place. A Tab-
-                    # made sub-list went a level deeper again on a style pick
-                    # (user 2026-11-27, K-50); a whole list selected moved right
-                    # with nothing above it. Selected lines outside any list
-                    # join it.
-                    # Written only on a real change: setFormat records an
-                    # undo step even for the same style (an empty Ctrl+Z, K-56).
-                    if existing.format().style() != style:
-                        restyled = QTextListFormat(existing.format())
-                        restyled.setStyle(style)
-                        existing.setFormat(restyled)
-                    for b in self.text_edit._selected_blocks():
-                        if b.textList() is None:
-                            existing.add(b)
-                    self.text_edit.size_markers_to_text(start, end, typing_size)
-                elif existing:
-                    # Already in a list — create a nested sub-list at a deeper
-                    # indent level with the chosen style, rather than restyling
-                    # the whole existing list
-                    existing_indent = existing.format().indent()
-                    fmt.setIndent(existing_indent + 1)
-                    span.createList(fmt)
-                    self.text_edit.size_markers_to_text(start, end, typing_size)
-                else:
-                    was_empty = not self.text_edit.toPlainText()
-                    if was_empty:
-                        # typing_size, NOT self._font_size: that is the last size
-                        # ever PICKED, and after emptying a 24pt note the bullet
-                        # jumped back to 24 while the box said 13.
-                        # Built on the TYPING format: a colour/B picked before the
-                        # bullet lives only there, and createList resets typing to
-                        # this block format — it was lost (review 2026-11 K-19).
-                        # …but not inline code: the item and its marker start
-                        # plain, as a checklist does here (K-45) and Enter does
-                        # (K-26) — the first letter came out inline in the note
-                        # font, and a re-ink then wrote the document (K-150).
-                        pending = self.text_edit._without_inline_code(
-                            self.text_edit.currentCharFormat())
-                        cursor.movePosition(cursor.MoveOperation.Start)
-                        cursor.createList(fmt)
-                        char_fmt = pending
-                        char_fmt.setFontPointSize(typing_size)
-                        char_fmt.setFontFamilies([self._current_font_family])
-                        cursor.mergeCharFormat(char_fmt)
-                        # The marker is drawn from the BLOCK char format: without
-                        # this the first bullet stayed default-sized at 30pt and
-                        # only the next item (Enter copies the caret format) matched.
-                        cursor.mergeBlockCharFormat(char_fmt)
-                    else:
-                        span.createList(fmt)
-                        self.text_edit.size_markers_to_text(start, end, typing_size)
-                self.text_edit.setPlaceholderText("")
+            # The size about to be typed (the box's number) — for an EMPTY item's marker.
+            typing_size = self._effective_point_size(self.text_edit.currentCharFormat())
+            for start, end in self.text_edit.selected_line_ranges():
+                self._bullet_range(cursor, start, end, style, typing_size)
+            self.text_edit.setPlaceholderText(
+                tr("Write your note here…") if style is None else "")
             self.text_edit._apply_check_margins()   # marker room on / off (review K-12)
             open_block = None
             cursor.endEditBlock()
@@ -1723,6 +1679,95 @@ class StickyNote(NoteDialogsMixin, QWidget):
             if open_block is not None:
                 open_block.endEditBlock()
             print(f"[bullet] error: {e}")
+
+    def _bullet_range(self, cursor, start, end, style, typing_size):
+        """_fmt_bullet for one piece of the selection (selected_line_ranges)."""
+        span = QTextCursor(cursor)
+        span.setPosition(start)
+        span.setPosition(end, QTextCursor.MoveMode.KeepAnchor)
+
+        c = self.text_edit.textCursor()
+        c.setPosition(start)
+
+        if style is None:
+            # Remove list — detach each block from QTextList
+            c.setPosition(start)
+            while True:
+                lst = c.currentList()
+                if lst:
+                    lst.remove(c.block())
+                block_fmt = c.blockFormat()
+                block_fmt.setIndent(0)
+                c.setBlockFormat(block_fmt)
+                if c.block().position() + c.block().length() > end:
+                    break
+                if not c.movePosition(c.MoveOperation.NextBlock):
+                    break
+        else:
+            fmt = QTextListFormat()
+            fmt.setStyle(style)
+            existing = c.currentList()
+            if (existing and cursor.hasComplexSelection()
+                    and any(table_cell(existing.item(i)) != table_cell(c.block())
+                            for i in (0, existing.count() - 1))):
+                # One list over several cells, only some of them selected:
+                # this cell's lines get their own, the others keep theirs.
+                fmt.setIndent(existing.format().indent())
+                span.createList(fmt)
+                self.text_edit.size_markers_to_text(start, end, typing_size)
+            elif existing and existing.itemNumber(c.block()) == 0:
+                # The FIRST item of a list / sub-list: there is no item
+                # above to nest under — the style changes in place. A Tab-
+                # made sub-list went a level deeper again on a style pick
+                # (user 2026-11-27, K-50); a whole list selected moved right
+                # with nothing above it. Selected lines outside any list
+                # join it.
+                # Written only on a real change: setFormat records an
+                # undo step even for the same style (an empty Ctrl+Z, K-56).
+                if existing.format().style() != style:
+                    restyled = QTextListFormat(existing.format())
+                    restyled.setStyle(style)
+                    existing.setFormat(restyled)
+                for b in self.text_edit._selected_blocks():
+                    if b.textList() is None:
+                        existing.add(b)
+                self.text_edit.size_markers_to_text(start, end, typing_size)
+            elif existing:
+                # Already in a list — create a nested sub-list at a deeper
+                # indent level with the chosen style, rather than restyling
+                # the whole existing list
+                existing_indent = existing.format().indent()
+                fmt.setIndent(existing_indent + 1)
+                span.createList(fmt)
+                self.text_edit.size_markers_to_text(start, end, typing_size)
+            else:
+                was_empty = not self.text_edit.toPlainText()
+                if was_empty:
+                    # typing_size, NOT self._font_size: that is the last size
+                    # ever PICKED, and after emptying a 24pt note the bullet
+                    # jumped back to 24 while the box said 13.
+                    # Built on the TYPING format: a colour/B picked before the
+                    # bullet lives only there, and createList resets typing to
+                    # this block format — it was lost (review 2026-11 K-19).
+                    # …but not inline code: the item and its marker start
+                    # plain, as a checklist does here (K-45) and Enter does
+                    # (K-26) — the first letter came out inline in the note
+                    # font, and a re-ink then wrote the document (K-150).
+                    pending = self.text_edit._without_inline_code(
+                        self.text_edit.currentCharFormat())
+                    cursor.movePosition(cursor.MoveOperation.Start)
+                    cursor.createList(fmt)
+                    char_fmt = pending
+                    char_fmt.setFontPointSize(typing_size)
+                    char_fmt.setFontFamilies([self._current_font_family])
+                    cursor.mergeCharFormat(char_fmt)
+                    # The marker is drawn from the BLOCK char format: without
+                    # this the first bullet stayed default-sized at 30pt and
+                    # only the next item (Enter copies the caret format) matched.
+                    cursor.mergeBlockCharFormat(char_fmt)
+                else:
+                    span.createList(fmt)
+                    self.text_edit.size_markers_to_text(start, end, typing_size)
 
     @_keeps_done_look
     def _apply_font_size(self, size: int, cursor=None):
@@ -1751,7 +1796,7 @@ class StickyNote(NoteDialogsMixin, QWidget):
             return
 
         start, end = cursor.selectionStart(), cursor.selectionEnd()
-        self._resize_selection(start, end, lambda _old: size)
+        self._resize_selection(cursor, lambda _old: size)
         # Restore + keep the selection highlighted so the user can keep adjusting.
         keep = QTextCursor(doc)
         keep.setPosition(start)
@@ -1785,7 +1830,7 @@ class StickyNote(NoteDialogsMixin, QWidget):
             return
 
         start, end = cursor.selectionStart(), cursor.selectionEnd()
-        self._resize_selection(start, end,
+        self._resize_selection(cursor,
                                lambda old: max(FONT_SIZE_MIN, min(FONT_SIZE_MAX, old + delta)))
         keep = QTextCursor(doc)
         keep.setPosition(start)
@@ -1794,45 +1839,45 @@ class StickyNote(NoteDialogsMixin, QWidget):
         self.text_edit.setFocus()
         self._update_toolbar_state()
 
-    def _resize_selection(self, start, end, new_size_for):
-        """Apply new font sizes across [start, end). `new_size_for(old_pt)`
+    def _resize_selection(self, cursor, new_size_for):
+        """Apply new font sizes across cursor's selection. `new_size_for(old_pt)`
         returns the new int point size for a run currently at `old_pt` (absolute
         resize ignores it; relative ▲▼ adds a delta).
 
         Iterates block by block over REAL characters only — the trailing block
         separator (the newline) is skipped, so a selection that spills into the
         next block never resizes that block's separator or its empty body. The
-        block loop is bounded by the last selected character (end-1); a selection
+        block loop is bounded by the last selected character; a selection
         whose caret lands at the very start of the next row therefore leaves that
         row untouched. Each touched block's char format is scaled too, so list
         markers and empty-line caret height follow the text."""
         doc = self.text_edit.document()
-        last = end - 1
+        ranges = self.text_edit.selected_ranges(cursor)   # a table's column: its cells (K-221)
         edit = self.text_edit._undo_anchor()   # Ctrl+Z keeps the caret (K-22)
         edit.beginEditBlock()
-        blk = doc.findBlock(start)
-        while blk.isValid() and blk.position() <= last:
-            b_start = blk.position()
-            b_text_end = b_start + blk.length() - 1        # excludes separator
-            pos = max(start, b_start)
-            stop = min(end, b_text_end)
-            while pos < stop:
-                ch = QTextCursor(doc)
-                ch.setPosition(pos)
-                ch.setPosition(pos + 1, QTextCursor.MoveMode.KeepAnchor)
-                f = ch.charFormat()
-                f.setFontPointSize(new_size_for(self._effective_point_size(f)))
-                f.clearProperty(QTextFormat.Property.FontPixelSize)
-                ch.setCharFormat(f)
-                pos += 1
-            # Block char format (list markers / empty-line caret) for this block.
-            bc = QTextCursor(doc)
-            bc.setPosition(b_start)
-            mf = bc.blockCharFormat()
-            mf.setFontPointSize(new_size_for(self._effective_point_size(mf)))
-            mf.clearProperty(QTextFormat.Property.FontPixelSize)
-            bc.setBlockCharFormat(mf)
-            blk = blk.next()
+        for start, end, closed in ranges:
+            last = end if closed else end - 1
+            blk = doc.findBlock(start)
+            while blk.isValid() and blk.position() <= last:
+                b_start = blk.position()
+                b_text_end = b_start + blk.length() - 1        # excludes separator
+                pos = max(start, b_start)
+                stop = min(end, b_text_end)
+                while pos < stop:
+                    ch = QTextCursor(doc)
+                    ch.setPosition(pos)
+                    ch.setPosition(pos + 1, QTextCursor.MoveMode.KeepAnchor)
+                    f = ch.charFormat()
+                    f.setFontPointSize(new_size_for(self._effective_point_size(f)))
+                    f.clearProperty(QTextFormat.Property.FontPixelSize)
+                    ch.setCharFormat(f)
+                    pos += 1
+                # Block char format (list markers / empty-line caret) for this block.
+                mf = blk.charFormat()
+                mf.setFontPointSize(new_size_for(self._effective_point_size(mf)))
+                mf.clearProperty(QTextFormat.Property.FontPixelSize)
+                self.text_edit._set_own_format(blk, mf)
+                blk = blk.next()
         self.text_edit._apply_check_margins()   # bigger/smaller markers → refit their room
         edit.endEditBlock()
 
@@ -1909,16 +1954,28 @@ class StickyNote(NoteDialogsMixin, QWidget):
         size = self._effective_point_size(fmt)
         self.font_size_label.setText(str(size))
         # Reflect the cursor's font family on the family button too.
-        family = fmt.fontFamilies()
+        # A web page's font can have a blank name (font-family:' '): not a font. Taken
+        # for the note's own it was saved, and the note didn't open again (review
+        # 2026-12 K-230).
+        family = next((f for f in fmt.fontFamilies() or () if f.strip()), None)
         if family:
-            # …but the CODE font is not the note's: the note's family is saved
-            # and is what code turns back into — adopting it from a caret in
-            # code made the whole note monospace for good (review 2026-11 K-35).
-            in_code = (self.text_edit._is_code_block(cursor.block())
+            # …but the font list doesn't open at the CODE font: code can't take
+            # another one (review 2026-11 K-35).
+            # Of a selection that is the row `fmt` was read in, not the caret's; at
+            # the row's end there is no text, `fmt` is the next row's (K-245).
+            row, no_text = cursor.block(), False
+            if cursor.hasSelection():
+                at = self.text_edit.first_selected(cursor)
+                row = self.text_edit.document().findBlock(at)
+                no_text = at == row.position() + row.length() - 1
+            in_code = (self.text_edit._is_code_block(row)
                        or self.text_edit._is_inline_code(fmt))
-            if not in_code:
-                self._current_font_family = family[0]
-            self.btn_font_family.setText(family[0].split()[0][:6])
+            if not in_code and not no_text:
+                self._shown_font_family = family
+        else:
+            family = self._unnamed_font(prefer_current)
+        if family:
+            self.btn_font_family.setText(family.split()[0][:6])
         self._refresh_text_color_btn(fmt)
 
     def _toolbar_fmt(self, prefer_current=False):
@@ -1929,16 +1986,8 @@ class StickyNote(NoteDialogsMixin, QWidget):
             # format AT the selection end, which for a line-select sits in the
             # empty next block — a phantom value; and the last selected position
             # can be a block separator (never resized) reading as the default.
-            # The start of a selection is always a real character.
-            s = cursor.selectionStart()
-            probe = QTextCursor(cursor)
-            probe.setPosition(s)
-            probe.setPosition(s + 1, QTextCursor.MoveMode.KeepAnchor)
-            fmt = probe.charFormat()
-        elif (not prefer_current and cursor.position() > 0
-              and cursor.position() != cursor.block().position()
-              and self._typing_choice != (cursor.position(),
-                                          self.text_edit.document().characterCount())):
+            fmt = self.text_edit.typed_format_at(cursor)
+        elif not prefer_current and self._letter_at_caret(cursor):
             # Probe the character to the LEFT — but not when the caret sits at the
             # very start of a block, where "left" is the previous block's trailing
             # separator (which shows that block's size, not this empty row's).
@@ -1954,6 +2003,28 @@ class StickyNote(NoteDialogsMixin, QWidget):
             # character's size while the pick was still pending.
             fmt = self.text_edit.currentCharFormat()
         return fmt
+
+    def _letter_at_caret(self, cursor) -> bool:
+        """Does the toolbar reflect the letter left of the caret (no selection)?
+        False: there is none, or a typing format was just picked on that spot."""
+        return (cursor.position() > cursor.block().position()
+                and self._typing_choice != (cursor.position(),
+                                            self.text_edit.document().characterCount()))
+
+    def _unnamed_font(self, prefer_current=False):
+        """The font the text the toolbar reflects is DRAWN in when it has none of
+        its own (pasted plain text): the document's default, as for the size. The
+        button kept the last name shown (review 2026-12 O-126). None: the text has
+        a font, or there is no text. Only for show — the note's own font stays."""
+        if any(f.strip() for f in self._toolbar_fmt(prefer_current).fontFamilies() or ()):
+            return None
+        te = self.text_edit
+        cursor = te.textCursor()
+        if cursor.hasSelection():       # an empty line's or a cell's mark is no letter
+            letter = te.document().characterAt(te.first_selected(cursor)) not in "\u2029\ufdd0\ufdd1"
+        else:
+            letter = not prefer_current and self._letter_at_caret(cursor)
+        return te.document().defaultFont().family() if letter else None
 
     def _refresh_text_color_btn(self, fmt):
         """The "A" shows the text colour at the caret / selection start, like the
@@ -2018,12 +2089,13 @@ class StickyNote(NoteDialogsMixin, QWidget):
     def _copy_note(self):
         g = self.geometry()
         note = self.app_ref.create_new_note(
-            content = self.text_edit.toHtml(),
+            content = self.text_edit.saved_html(),
             color      = self._color_light,
             color_dark = self._color_dark,
             width   = g.width(),
             height  = g.height(),
             origin  = self,
+            font_family = self._current_font_family,     # typing goes on in it (K-262)
         )
         if note is None:
             return
@@ -2063,11 +2135,9 @@ class StickyNote(NoteDialogsMixin, QWidget):
         default_path = os.path.join(os.path.expanduser("~"), f"{base}.{fmt}")
         path, _ = QFileDialog.getSaveFileName(self, tr("Export Note"), default_path, filters[fmt])
         self.app_ref._trim_memory()   # return file-dialog memory to the OS
+        path = path and export_path(self, path, fmt)
         if not path:
             return
-        if not path.lower().endswith(f".{fmt}"):
-            # „biljeska.v2” has an extension, but not this one (O-52)
-            path += f".{fmt}"
 
         try:
             if fmt == "pdf":
@@ -2098,7 +2168,7 @@ class StickyNote(NoteDialogsMixin, QWidget):
 
     def get_data(self) -> dict:
         g       = self.geometry()
-        html    = self.text_edit.toHtml()
+        html    = self.text_edit.saved_html()
         plain   = self.text_edit.toPlainText().strip()
         preview = plain[:40] + ("…" if len(plain) > 40 else "")
         return NoteData(

@@ -67,12 +67,18 @@ def _link_target(href: str) -> str:
     return QUrl(href).toLocalFile() if href.startswith("file:") else href
 
 
+_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://")
+
+
 def _same_address(text: str, target: str) -> bool:
     """Is the link text already its own address (a typed/pasted URL, or
     „www.…” linked as http://www.…)? Then TXT must not repeat it."""
     def bare(s):
         s = s.strip().rstrip("/")
-        return s.split("://", 1)[1] if "://" in s else s.removeprefix("mailto:")
+        # The scheme at the START only: "www.…/url?q=https://…" has one inside,
+        # and its text and address came out different (review 2026-12 O-98).
+        scheme = _SCHEME.match(s)
+        return s[scheme.end():] if scheme else s.removeprefix("mailto:")
     return bare(text) == bare(target)
 
 
@@ -104,8 +110,14 @@ def _block_text(block) -> str:
     return "".join(out)
 
 
+# Half of an emoji (broken HTML, "&#55357;"): no file can hold it.
+_LONE_SURROGATE = re.compile("[\ud800-\udfff]")
+
+
 def to_plain_text(document) -> str:
-    """Plain text with list markers and nested-list indentation preserved."""
+    """Plain text with list markers and nested-list indentation preserved.
+    Half an emoji becomes "\ufffd", as in notes.json (K-124): writing it failed
+    and left the file that was being replaced empty (review 2026-12 K-191)."""
     lines = []
     block = document.firstBlock()
     while block.isValid():
@@ -135,7 +147,7 @@ def to_plain_text(document) -> str:
         lines.append(prefix + first)
         lines.extend((" " * len(prefix) + m) if m else "" for m in more)  # K-78
         block = block.next()
-    return "\n".join(lines).rstrip() + "\n"
+    return _LONE_SURROGATE.sub("\ufffd", "\n".join(lines).rstrip() + "\n")
 
 
 def suggest_filename(plain_text: str) -> str:
@@ -166,7 +178,11 @@ def _copy_document(document):
     space in the item or an empty line before it do not crash. For that one shape
     the copy is built from HTML instead (there is no text to lose; the list stays).
     Every other document is cloned as before (HTML is not a perfectly faithful
-    copy). On a Qt upgrade see docs/QT_ZAOBILAZNICE.md."""
+    copy). On a Qt upgrade see docs/QT_ZAOBILAZNICE.md.
+
+    K-241: clone() also leaves an EMPTY first line plain — no bullet, no code box.
+    The note is saved from this copy too, so its first bullet was gone after a
+    restart. The line gets its formats and its place in the list back here."""
     first = document.begin()
     if document.blockCount() == 1 and first.length() == 1 and first.textList() is not None:
         from PyQt6.QtGui import QTextDocument
@@ -174,7 +190,18 @@ def _copy_document(document):
         doc.setDefaultFont(document.defaultFont())
         doc.setHtml(document.toHtml())
         return doc
-    return document.clone()
+    copy = document.clone()
+    if first.length() == 1:
+        line, items = QTextCursor(copy), first.textList()
+        fmt = first.blockFormat()
+        fmt.setObjectIndex(-1)         # its list: the copy has its own, below
+        line.setBlockFormat(fmt)
+        line.setBlockCharFormat(first.charFormat())
+        if items is not None and items.count() > 1:
+            copy.findBlockByNumber(items.item(1).blockNumber()).textList().add(copy.begin())
+        elif items is not None:
+            line.createList(items.format())
+    return copy
 
 
 def to_odt(document, path: str) -> None:
@@ -214,12 +241,13 @@ def to_odt(document, path: str) -> None:
     _odt_checkboxes(doc)
     _drop_non_links(doc)
     _flatten_alpha(doc)
+    _odt_half_emoji(doc)
 
     writer = QTextDocumentWriter(path)
     writer.setFormat(b"ODF")           # force ODF regardless of the file extension
     if not writer.write(doc):
         raise RuntimeError(f"Could not write {path}")
-    _odt_code_padding(path)
+    _odt_finish(path, doc)
 
 
 def _draw_text(doc, painter, clip, text_color=None) -> None:
@@ -489,9 +517,12 @@ def _restore_code_fills(doc, ink, block_fill: bool = True) -> None:
 def _code_regions(doc):
     """(first, last) block pairs of each run of consecutive code blocks (a code
     block carries a background brush — the editor's transparent marker)."""
+    from .widgets import table_cell
     regions, blk, start, prev = [], doc.firstBlock(), None, None
     while blk.isValid():
         code = blk.blockFormat().background().style() != Qt.BrushStyle.NoBrush
+        if code and start is not None and table_cell(blk) != table_cell(start):
+            regions.append((start, prev)); start = None     # a cell's code ends with it (K-211)
         if code and start is None:
             start = blk
         elif not code and start is not None:
@@ -512,7 +543,8 @@ def _paint_code_boxes(doc, painter, colour) -> None:
     block's margin, so the box was shifted right with its text flush against
     the edge (user report 2026-11-21)."""
     from PyQt6.QtCore import QRectF
-    from .widgets import CODE_BLOCK_MARGIN, CODE_BLOCK_PAD_Y, CODE_BLOCK_RADIUS
+    from .widgets import (CODE_BLOCK_MARGIN, CODE_BLOCK_PAD_Y, CODE_BLOCK_RADIUS,
+                          code_box_in_cell)
     width = doc.pageSize().width() if doc.pageSize().width() > 0 else doc.textWidth()
     painter.save()
     painter.setRenderHint(painter.RenderHint.Antialiasing)
@@ -521,6 +553,10 @@ def _paint_code_boxes(doc, painter, colour) -> None:
     for first, last in _code_regions(doc):
         fl, ll = first.layout(), last.layout()
         if fl.lineCount() == 0 or ll.lineCount() == 0:
+            continue
+        in_cell = code_box_in_cell(first, last)
+        if in_cell is not None:
+            painter.drawRoundedRect(in_cell, CODE_BLOCK_RADIUS, CODE_BLOCK_RADIUS)
             continue
         l0, ln = fl.lineAt(0), ll.lineAt(ll.lineCount() - 1)
         left = fl.position().x() + l0.x() - CODE_BLOCK_MARGIN
@@ -629,14 +665,121 @@ def _odt_indents(doc) -> None:
         blk = blk.next()
 
 
-def _odt_code_padding(path: str) -> None:
-    """Give the written ODT's code paragraphs padding (Qt's ODF writer has none,
-    so this edits content.xml): it insets EVERY line of the box — a first-line
+def _odt_half_emoji(doc) -> None:
+    """On a CLONE for ODT: half an emoji becomes "\ufffd", as in the other files.
+    Qt's writer stops at one — nothing after it was written, and LibreOffice
+    refused the file (review 2026-12 K-250). Fragment by fragment, as it writes."""
+    halves, blk = [], doc.begin()
+    while blk.isValid():
+        it = blk.begin()
+        while not it.atEnd():
+            frag = it.fragment()
+            it += 1
+            pos = frag.position()
+            for ch in frag.text():
+                if _LONE_SURROGATE.match(ch):
+                    halves.append(pos)
+                pos += 2 if ch > "\uffff" else 1
+        blk = blk.next()
+    for pos in halves:                     # collected first, then written (K-136)
+        c = QTextCursor(doc)
+        c.setPosition(pos)
+        c.setPosition(pos + 1, QTextCursor.MoveMode.KeepAnchor)
+        c.insertText("\ufffd")               # in the format of what it replaces
+
+
+def _odt_whole_tables(xml: str, doc) -> str:
+    """content.xml with the lists and tables put together again from `doc`, the
+    document it was written from; Qt's own lines, styles and columns stay.
+
+    Qt 6.4's writer ends a list only when it writes the next line outside it —
+    already inside the table below, or in the next cell — so it closed the wrong
+    element; it opens a new cell for every LINE of a cell, leaves out the places
+    merged cells cover, and puts a table inside a cell straight into the row.
+    LibreOffice then showed none of the table, or not the cells pushed out of it
+    (review 2026-12 K-249). A list that goes on after a line or a table is a new
+    one in the file: its first item says its number, else it was 1 again (K-251).
+    A note with neither comes out as Qt wrote it."""
+    head, start, rest = xml.partition("<office:text>")
+    body, end, tail = rest.rpartition("</office:text>")
+    lines = re.findall(r"<text:p(?:\s[^>]*)?/>|<text:p(?:\s[^>]*)?>.*?</text:p>", body, re.S)
+    tables = iter(re.findall(
+        r"<table:table(?:\s[^>]*)?>(?:\s*<table:table-column[^>]*/>)*", body))
+    cells = [t.rstrip("/> ") + ">" for t in re.findall(r"<table:table-cell[^>]*>", body)]
+    in_cells, blk = {}, doc.begin()        # line number → which of `cells` is its
+    while blk.isValid():
+        if QTextCursor(blk).currentTable() is not None:
+            in_cells[blk.blockNumber()] = len(in_cells)
+        blk = blk.next()
+    if len(lines) != doc.blockCount() or len(cells) != len(in_cells):
+        return xml                         # not the writer this was made for
+    out = []
+
+    def write(blk, last, outer):           # the lines and tables of a cell or the note
+        lists = []                         # the open ones, outermost first
+
+        def close():
+            lists.pop()
+            out.append("</text:list>" + ("</text:list-item>" if lists else ""))
+
+        while blk.isValid() and blk.position() <= last:
+            table, number = QTextCursor(blk).currentTable(), blk.blockNumber()
+            if table is not None and table.objectIndex() != outer:   # one in here
+                while lists:
+                    close()
+                write_table(table)
+                blk = doc.findBlock(table.lastPosition() + 1)
+                continue
+            own, at, blk = blk.textList(), blk, blk.next()
+            if own is None:
+                while lists:
+                    close()
+                out.append(lines[number])
+                continue
+            level, me = max(1, own.format().indent()), own.objectIndex()
+            while lists and lists[-1] != me and len(lists) >= level:
+                close()
+            goes_on = ""
+            if len(lists) < level and own.itemNumber(at):
+                goes_on = f' text:start-value="{own.itemNumber(at) + 1}"'
+            while len(lists) < level:
+                deepest = len(lists) == level - 1
+                out.append(("<text:list-item>" if lists else "") + (
+                    f'<text:list text:style-name="L{own.formatIndex()}">' if deepest else "<text:list>"))
+                lists.append(me)
+            out.append(f"<text:list-item{goes_on}>{lines[number]}</text:list-item>")
+        while lists:
+            close()
+
+    def write_table(table):
+        out.append(next(tables))
+        for row in range(table.rows()):
+            out.append("<table:table-row>")
+            for col in range(table.columns()):
+                cell = table.cellAt(row, col)
+                if (cell.row(), cell.column()) != (row, col):
+                    out.append("<table:covered-table-cell/>")
+                    continue
+                out.append(cells[in_cells[cell.firstCursorPosition().blockNumber()]])
+                write(cell.firstCursorPosition().block(),
+                      cell.lastCursorPosition().position(), table.objectIndex())
+                out.append("</table:table-cell>")
+            out.append("</table:table-row>")
+        out.append("</table:table>")
+
+    write(doc.begin(), doc.lastBlock().position(), doc.rootFrame().objectIndex())
+    return head + start + "".join(out) + end + tail
+
+
+def _odt_finish(path: str, doc) -> None:
+    """Put right in the written ODT what Qt's ODF writer can't: its tables
+    (_odt_whole_tables) and the code paragraphs' padding (it has none, so this
+    edits content.xml). The padding insets EVERY line of the box — a first-line
     indent left a soft-wrapped tail and the joined lines (_odt_join_code_lines)
     flush against the edge — and gives the box vertical padding like the note.
     Also drops the stray <text:tab/> Qt 6.4's writer puts before every
     <text:line-break/> (U+2028: joined code lines, and Shift+Enter)."""
-    import re, zipfile, os
+    import zipfile, os
     from .widgets import CODE_BLOCK_MARGIN, CODE_BLOCK_PAD_Y
     pt = lambda px: f"{px * 72.0 / 96.0:g}pt"
     extra = (f' fo:padding-left="{pt(CODE_BLOCK_MARGIN)}" fo:padding-right="{pt(CODE_BLOCK_MARGIN)}"'
@@ -652,7 +795,7 @@ def _odt_code_padding(path: str) -> None:
         for info, data in items:
             if info.filename == "content.xml":
                 xml = re.sub(r'(<style:paragraph-properties\b[^>]*?fo:background-color="[^"]+"[^>]*?)\s*(/?>)',
-                             pad, data.decode("utf-8"))
+                             pad, _odt_whole_tables(data.decode("utf-8"), doc))
                 data = re.sub(r'<text:tab/>\s*(<text:line-break/>)', r'\1', xml).encode("utf-8")
             out.writestr(info, data)
     os.replace(tmp, path)

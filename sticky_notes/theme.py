@@ -419,10 +419,12 @@ def border_visible(mode: str, base: QColor) -> bool:
 def effective_note_color(color_light: str, color_dark: str, dark: bool) -> str:
     """The fill a note actually shows for the active chrome theme: the dark slot
     (or the dark default if unset) in dark mode, the light slot otherwise. Shared
-    by StickyNote and the Manager so both render the same colour."""
-    if dark:
-        return color_dark or "#2b2b30"
-    return color_light or "#fff59d"
+    by StickyNote and the Manager so both render the same colour.
+    Always a colour and nothing else: it goes into style sheets as text, and one
+    from a file could carry an "…; background-image: url(/dev/ptmx)" — Qt read
+    it and the Manager froze for good (review 2026-12 K-188)."""
+    colour, default = (color_dark, "#2b2b30") if dark else (color_light, "#fff59d")
+    return colour if isinstance(colour, str) and colour and QColor(colour).isValid() else default
 
 
 def note_ink(base: QColor, auto: bool = True) -> Ink:

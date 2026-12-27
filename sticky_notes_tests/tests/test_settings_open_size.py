@@ -51,4 +51,6 @@ check("dialog opens tall enough for the tallest tab's content",
       dlg.height() >= tallest)
 
 print("ALL PASS" if not fails else f"FAILS: {fails}")
-sys.exit(1 if fails else 0)
+# No event loop ran here, so Python's own clean-up at exit can crash on the notes
+# deleted above (review 2026-12, as test_second_instance); the app always runs one.
+sys.stdout.flush(); os._exit(1 if fails else 0)

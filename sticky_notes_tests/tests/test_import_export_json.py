@@ -64,6 +64,18 @@ check("import: geometrija clampana na ekran",
       all(scr.left() <= n.x() <= scr.right() and scr.top() <= n.y() <= scr.bottom()
           for n in imported))
 
+# ── import: svaka sljedeca pomaknuta, nijedna preko ruba (review 2026-12 T48) ──
+def uvezi(*geos):
+    json.dump([{"content": "x", "geometry": list(g)} for g in geos], open(EXPORT, "w"))
+    prije = set(app.notes); app._import_notes(None)
+    return [(n.x(), n.y()) for i, n in app.notes.items() if i not in prije]
+isto = uvezi(*[(100, 120, 300, 200)] * 3)
+check(f"import: tri na istom mjestu → prva tocno tu, svaka sljedeca 24 px dalje {isto}",
+      isto == [(100, 120), (124, 144), (148, 168)])
+r, b = scr.right() - 300, scr.bottom() - 200
+rub = uvezi((r - 10, b - 10, 300, 200), (r - 10, b - 10, 300, 200))
+check(f"import: uz desni i donji rub → druga stane tocno do ruba {rub}", rub == [(r - 10, b - 10), (r, b)])
+
 # ── import: pokvaren fajl ne unosi nista ─────────────────────────────────────
 open(EXPORT, "w").write('{"nije": "lista"}')
 before = len(app.notes)

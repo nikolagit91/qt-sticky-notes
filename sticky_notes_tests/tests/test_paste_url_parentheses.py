@@ -60,12 +60,25 @@ cases = [
     ("upit sa zagradom", "x https://example.com/a?y=(2)", [("https://example.com/a?y=(2)",) * 2]),
     ("zagrada IZA linka ostaje izvan", "(vidi https://example.com/a).", [("https://example.com/a",) * 2]),
     ("točka iza linka ostaje izvan", "www.example.com/put.", [("www.example.com/put", "http://www.example.com/put")]),
+    ("adresa u adresi (K-190)", "www.google.com/url?q=https://example.com/a", [("www.google.com/url?q=https://example.com/a", "http://www.google.com/url?q=https://example.com/a")]),
+    ("adresa u adresi, sa shemom", "https://a.example/?u=http://b.example/", [("https://a.example/?u=http://b.example/",) * 2]),
     ("navodnici oko linka", '"https://example.com/b"', [("https://example.com/b",) * 2]),
 ]
 for name, text, want in cases:
     plain, links = paste(text)
     check(f"{name}: link točan", links == want, links)
     check(f"{name}: tekst netaknut", plain == text, repr(plain))
+
+# Klik: i bilješka spremljena prije K-190 ima takav link bez „http://” — klik nije radio ništa.
+from sticky_notes import widgets
+opened = []
+widgets.subprocess.Popen = lambda cmd, **k: opened.append(cmd[1])
+te = app.create_new_note("").text_edit
+for href, want in (("www.google.com/url?q=https://example.com/a", "http://www.google.com/url?q=https://example.com/a"),
+                   ("WWW.example.com", "http://WWW.example.com"), ("https://example.com/www.", "https://example.com/www."),
+                   ("javascript:www.", None)):
+    opened.clear(); te.open_link(href)
+    check(f"klik na {href!r}", opened == ([want] if want else []), opened)
 
 print(f"\n{len(fails)} FAIL" if fails else "\nALL PASS")
 sys.exit(1 if fails else 0)

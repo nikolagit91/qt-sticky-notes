@@ -24,7 +24,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from PyQt6.QtWidgets import QMessageBox
 QMessageBox.information = staticmethod(lambda *a, **k: None)
 from PyQt6.QtCore import QMimeData, QPoint
-from PyQt6.QtGui import QTextCursor
+from PyQt6.QtGui import QTextCursor, QTextCharFormat
 from PyQt6.QtTest import QTest
 
 fails = []
@@ -56,6 +56,8 @@ QTest.keyClicks(te, "asfsdf ")              # typed in inline mode, incl. the sp
 md = QMimeData()                             # like copying from a web page
 md.setHtml("<span style='color:#202124'>cd ~/x</span>"); md.setText("cd ~/x")
 te.insertFromMimeData(md)
+c = QTextCursor(te.document()); c.setPosition(len("asfsdf ")); c.movePosition(c.MoveOperation.End, c.MoveMode.KeepAnchor)
+bold = QTextCharFormat(); bold.setFontWeight(700); c.mergeCharFormat(bold)    # two fragments for sure
 pump()
 
 check("text is one inline line", te.document().toPlainText() == "asfsdf cd ~/x")
