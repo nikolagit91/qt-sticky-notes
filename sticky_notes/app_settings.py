@@ -99,6 +99,9 @@ class SettingsMixin:
             self._hotkey_clip_binding = _text(data.get("hotkey_clip_binding"), self._hotkey_clip_binding)
             self._hotkey_search_enabled = _bool(data.get("hotkey_search_enabled"), self._hotkey_search_enabled)
             self._hotkey_search_binding = _text(data.get("hotkey_search_binding"), self._hotkey_search_binding)
+            _created = data.get("hotkeys_created")
+            if isinstance(_created, list):
+                self._hotkeys_created = {a for a in _created if isinstance(a, str)}
             self._language            = data.get("language", self._language)
             self._snap_to_grid        = _bool(data.get("snap_to_grid"), self._snap_to_grid)
             self._snap_to_notes       = _bool(data.get("snap_to_notes"), self._snap_to_notes)
@@ -179,6 +182,7 @@ class SettingsMixin:
             existing["hotkey_clip_binding"] = self._hotkey_clip_binding
             existing["hotkey_search_enabled"] = self._hotkey_search_enabled
             existing["hotkey_search_binding"] = self._hotkey_search_binding
+            existing["hotkeys_created"] = sorted(self._hotkeys_created)
             existing["language"] = self._language
             existing["snap_to_grid"]  = self._snap_to_grid
             existing["snap_to_notes"] = self._snap_to_notes

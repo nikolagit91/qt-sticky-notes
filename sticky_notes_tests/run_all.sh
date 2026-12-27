@@ -34,9 +34,17 @@ run_one() {
   f=$1; name=$(basename "$f")
   log="$LOGS/sn_test_${name%.py}.log"
   s=$(date +%s%3N)
+  # The user's settings are out of reach BEFORE the private bus starts: a test that
+  # sets HOME itself is too late, because dconf reads through the test's HOME but
+  # writes through dconf-service, which inherits the HOME given to dbus-run-session
+  # (that replaced the user's real GNOME shortcuts on 2026-12-27, review T51).
+  home=$(mktemp -d "${TMPDIR:-/tmp}/sn_home_XXXXXX")
   # timeout puts the test in its own process group and KILLs all of it on expiry
-  timeout -s KILL "$LIMIT" dbus-run-session -- python3 -u "$f" > "$log" 2>&1
+  env -u XDG_CONFIG_HOME -u XDG_DATA_HOME -u XDG_CACHE_HOME -u XDG_STATE_HOME \
+      HOME="$home" GSETTINGS_BACKEND=memory \
+      timeout -s KILL "$LIMIT" dbus-run-session -- python3 -u "$f" > "$log" 2>&1
   rc=$?
+  rm -rf "${home:?}"
   e=$(date +%s%3N)
   if [ "$rc" -eq 0 ]; then
     st="PASS"

@@ -72,6 +72,9 @@ It installs the required packages, copies the app to a stable location
 (`~/.local/share/sticky-notes-app`), and launches it once so it registers its
 app-menu launcher, autostart entry, and global shortcuts.
 
+To update, run `./install.sh` from the new version's folder: a running app is asked
+to save and quit, and the new version starts. Your notes are not touched.
+
 For the manual, step-by-step route see **[docs/INSTALL.md](docs/INSTALL.md)**.
 
 ## Shortcuts

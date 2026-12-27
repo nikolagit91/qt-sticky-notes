@@ -34,7 +34,9 @@ def sections():
     from . import hotkey
 
     def gk(hk):
-        _, binding = hotkey.get_state(hk)
+        registered, binding = hotkey.get_state(hk)
+        if registered and not binding:
+            return ["—"]                 # emptied by the user in GNOME Settings
         label = hotkey.accel_to_label(binding or hk.default_binding)
         return label.split("+")
 

@@ -2223,6 +2223,28 @@ class StickyNote(NoteDialogsMixin, QWidget):
             if self.app_ref._snap_enabled():
                 self._snap_timer.start(150)
 
+    def _work_area(self):
+        """Work area of the screen the note is on, by its position. self.screen()
+        can still name the previous one: when a monitor is plugged back in, GNOME
+        returns the note to it before Qt updates that (measured: snapping then
+        threw the note back onto the first screen, review K-267)."""
+        scr = self.app_ref.screenAt(self.geometry().center()) or self.screen()
+        return scr.availableGeometry()
+
+    def _snap_neighbours(self):
+        """Geometries of the other notes the user can see next to this one. One
+        KNOWN to be on another workspace is left out (review O-133): isVisible()
+        stays True there."""
+        here = x11.get_desktop(int(self.winId()))
+        out = []
+        for o in self.app_ref.notes.values():
+            if o is self or not o.isVisible():
+                continue
+            there = x11.get_desktop(int(o.winId()))
+            if None in (here, there) or here == there or x11.ALL_DESKTOPS in (here, there):
+                out.append((o.x(), o.y(), o.width(), o.height()))
+        return out
+
     def _apply_snap(self):
         """Snap this note's geometry once movement/resize has settled, per the
         app's snap toggles. Position snapping (grid and/or other-note edges) and
@@ -2241,9 +2263,7 @@ class StickyNote(NoteDialogsMixin, QWidget):
         if use_size:
             nw, nh = snaplib.snap_size(w, h, grid)
         if use_grid or use_notes:
-            others = [(o.x(), o.y(), o.width(), o.height())
-                      for o in app.notes.values()
-                      if o is not self and o.isVisible()]
+            others = self._snap_neighbours() if use_notes else []
             nx, ny = snaplib.snap_position(x, y, nw, nh, others, grid, use_grid, use_notes)
             # Screen-edge snap: a note's edge grabs the work-area edge when close.
             # Computed from the ORIGINAL position and applied per axis so it wins
@@ -2252,7 +2272,7 @@ class StickyNote(NoteDialogsMixin, QWidget):
             # panel makes availableGeometry().top() a non-grid value, so grid
             # snapping would push the note back down). Then a final clamp keeps
             # the note fully on the work area no matter what.
-            scr = self.screen().availableGeometry()
+            scr = self._work_area()
             sx, sy, sw, sh = scr.left(), scr.top(), scr.width(), scr.height()
             ex, ey, x_hit, y_hit = snaplib.snap_to_edges(x, y, nw, nh, sx, sy, sw, sh)
             if x_hit:

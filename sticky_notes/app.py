@@ -168,6 +168,7 @@ class StickyNotesApp(StorageMixin, SettingsMixin, TrayMixin, QApplication):
         self._hotkey_clip_binding = "<Super><Shift>n"
         self._hotkey_search_enabled = True      # global "search notes" palette shortcut
         self._hotkey_search_binding = "<Super><Shift>f"
+        self._hotkeys_created = set()           # args of the shortcuts we have put into GNOME (O-84)
         self._language = "en"                   # UI language; overwritten by settings below
         self._snap_to_grid  = True              # snap note position to a grid (default ON)
         self._snap_to_notes = False             # snap note position to other notes' edges
@@ -1073,7 +1074,9 @@ X-GNOME-Autostart-enabled=true
 
         On startup we only *create* a shortcut when it is missing — if it already
         exists we leave its binding alone, so a key the user changed via GNOME
-        Settings is respected rather than reset on every launch.
+        Settings is respected rather than reset on every launch. One we created
+        before and now find missing was deleted there: it stays deleted and the
+        preference follows (review O-84).
         """
         from . import hotkey
         if not hotkey.is_supported():
@@ -1083,11 +1086,20 @@ X-GNOME-Autostart-enabled=true
         # search shortcut and silently broke it.
         if self.platformName() == "offscreen":
             return
-        self._sync_hotkey(hotkey.NEW_NOTE, self._hotkey_enabled, "_hotkey_binding")
-        self._sync_hotkey(hotkey.NEW_NOTE_CLIP, self._hotkey_clip_enabled,
-                          "_hotkey_clip_binding")
-        self._sync_hotkey(hotkey.SEARCH, self._hotkey_search_enabled,
-                          "_hotkey_search_binding")
+        created = set(self._hotkeys_created)
+        for hk, enabled, binding in (
+                (hotkey.NEW_NOTE, "_hotkey_enabled", "_hotkey_binding"),
+                (hotkey.NEW_NOTE_CLIP, "_hotkey_clip_enabled", "_hotkey_clip_binding"),
+                (hotkey.SEARCH, "_hotkey_search_enabled", "_hotkey_search_binding")):
+            if hk.arg in created and hotkey.exists(hk) is False:
+                setattr(self, enabled, False)
+            self._sync_hotkey(hk, getattr(self, enabled), binding)
+            there = hotkey.exists(hk)
+            if there is not None:
+                (created.add if there else created.discard)(hk.arg)
+        if created != self._hotkeys_created:
+            self._hotkeys_created = created
+            self._save_backup_settings()
 
     def _sync_hotkey(self, hk, enabled: bool, binding_attr: str):
         from . import hotkey
@@ -1111,7 +1123,7 @@ X-GNOME-Autostart-enabled=true
                 # once wrote a temp path into dconf) while keeping the user's
                 # accelerator — otherwise the shortcut silently runs a dead path.
                 if not hotkey.command_is_current(hk):
-                    hotkey.register(hk, current or getattr(self, binding_attr))
+                    hotkey.register(hk, current)     # "" = emptied by the user, stays empty
         elif is_registered:
             hotkey.unregister(hk)
 
@@ -1324,6 +1336,12 @@ X-GNOME-Autostart-enabled=true
         from . import hotkey as _hotkey
         gl.addSpacing(8)
         _hk_supported = _hotkey.is_supported()
+        if _hk_supported:
+            self._ensure_global_hotkey()    # one deleted in GNOME meanwhile shows as off
+
+        def _hotkey_no_keys(hk):
+            return _hotkey.get_state(hk) == (True, "")
+        _NO_KEYS = tr("This shortcut has no keys assigned. Set them in GNOME Settings → Keyboard → Custom Shortcuts.")
 
         hotkey_chk = QCheckBox(tr("Global shortcut for new note"))
         hotkey_chk.setChecked(self._hotkey_enabled and _hk_supported)
@@ -1343,7 +1361,9 @@ X-GNOME-Autostart-enabled=true
                 return
             _, b = _hotkey.get_state(_hotkey.NEW_NOTE)
             label = _hotkey.accel_to_label(b or self._hotkey_binding)
-            if self._hotkey_enabled:
+            if _hotkey_no_keys(_hotkey.NEW_NOTE):
+                hotkey_hint.setText(_NO_KEYS)
+            elif self._hotkey_enabled:
                 hotkey_hint.setText(
                     tr("Press {} anywhere to create a new note. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.").format(label))
             else:
@@ -1382,7 +1402,9 @@ X-GNOME-Autostart-enabled=true
                 return
             _, b = _hotkey.get_state(_hotkey.NEW_NOTE_CLIP)
             label = _hotkey.accel_to_label(b or self._hotkey_clip_binding)
-            if self._hotkey_clip_enabled:
+            if _hotkey_no_keys(_hotkey.NEW_NOTE_CLIP):
+                clip_hint.setText(_NO_KEYS)
+            elif self._hotkey_clip_enabled:
                 clip_hint.setText(
                     tr("Press {} anywhere to create a note from the clipboard. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.").format(label))
             else:
@@ -1421,7 +1443,9 @@ X-GNOME-Autostart-enabled=true
                 return
             _, b = _hotkey.get_state(_hotkey.SEARCH)
             label = _hotkey.accel_to_label(b or self._hotkey_search_binding)
-            if self._hotkey_search_enabled:
+            if _hotkey_no_keys(_hotkey.SEARCH):
+                search_hint.setText(_NO_KEYS)
+            elif self._hotkey_search_enabled:
                 search_hint.setText(
                     tr("Press {} anywhere to open the search palette. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.").format(label))
             else:

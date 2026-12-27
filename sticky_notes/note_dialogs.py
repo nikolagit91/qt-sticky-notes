@@ -276,10 +276,25 @@ class NoteDialogsMixin:
         dlg.destroyed.connect(lambda *_: setattr(self, "_reminder_dlg", None))
         dlg.show(); dlg.raise_(); dlg.activateWindow()
 
-    def _open_font_picker(self):
+    def _rounded_popup(self, css: str = ""):
+        """(dialog, box): a pop-up with really rounded corners — put the content
+        in `box`. border-radius on the QDialog itself rounds only the drawn
+        border; the window stays a filled rectangle behind it (review O-134)."""
         dlg = QDialog(self, Qt.WindowType.Popup)
-        dlg.setStyleSheet(f"""
-            QDialog {{ background: {UI.SURFACE}; border: 1px solid {UI.BORDER}; border-radius: 8px; }}
+        dlg.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
+        box = QWidget()
+        box.setObjectName("popupBox")
+        box.setStyleSheet(f"""
+            QWidget#popupBox {{ background: {UI.SURFACE}; border: 1px solid {UI.BORDER}; border-radius: 8px; }}
+            {css}
+        """)
+        outer = QVBoxLayout(dlg)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(box)
+        return dlg, box
+
+    def _open_font_picker(self):
+        dlg, box = self._rounded_popup(f"""
             QPushButton {{
                 background: transparent; border: none; border-radius: 4px;
                 padding: 5px 10px; font-size: 13px; text-align: left;
@@ -288,7 +303,7 @@ class NoteDialogsMixin:
             QPushButton:hover {{ background: {UI.HOVER_OVERLAY}; }}
             QPushButton[current="true"] {{ background: {UI.HOVER_OVERLAY_STRONG}; font-weight: bold; }}
         """)
-        layout = QVBoxLayout(dlg)
+        layout = QVBoxLayout(box)
         layout.setContentsMargins(6, 6, 6, 6)
         layout.setSpacing(2)
 
@@ -315,7 +330,7 @@ class NoteDialogsMixin:
         layout.addWidget(more_btn)
 
         pos = self.btn_font_family.mapToGlobal(self.btn_font_family.rect().bottomLeft())
-        screen = self.screen().availableGeometry()
+        screen = self._work_area()
         x, y = pos.x(), pos.y()
         dlg.adjustSize()
         if x + dlg.width() > screen.right():
@@ -376,16 +391,8 @@ class NoteDialogsMixin:
                 self._update_toolbar_state()
 
     def _open_text_color_picker(self):
-        dlg = QDialog(self, Qt.WindowType.Popup)
-        dlg.setStyleSheet(f"""
-            QDialog {{
-                background: {UI.SURFACE};
-                border: 1px solid {UI.BORDER};
-                border-radius: 8px;
-            }}
-        """)
-
-        outer = QVBoxLayout(dlg)
+        dlg, box = self._rounded_popup()
+        outer = QVBoxLayout(box)
         outer.setContentsMargins(10, 10, 10, 10)
         outer.setSpacing(6)
         grid = QGridLayout()
@@ -455,7 +462,7 @@ class NoteDialogsMixin:
             grid.addWidget(btn, i // cols, i % cols)
 
         pos = self.btn_text_color.mapToGlobal(self.btn_text_color.rect().bottomLeft())
-        screen = self.screen().availableGeometry()
+        screen = self._work_area()
         x, y = pos.x(), pos.y()
         dlg.adjustSize()
         if x + dlg.width() > screen.right():
@@ -510,7 +517,7 @@ class NoteDialogsMixin:
         layout.addWidget(container)
 
         pos = self.btn_bullet.mapToGlobal(self.btn_bullet.rect().bottomLeft())
-        screen = self.screen().availableGeometry()
+        screen = self._work_area()
         dlg.adjustSize()
         x, y = pos.x(), pos.y()
         if x + dlg.width() > screen.right():
@@ -568,7 +575,7 @@ class NoteDialogsMixin:
         outer.addWidget(box)
 
         pos = self.font_size_label.mapToGlobal(self.font_size_label.rect().bottomLeft())
-        screen = self.screen().availableGeometry()
+        screen = self._work_area()
         dlg.adjustSize()
         x, y = pos.x(), pos.y()
         if x + dlg.width() > screen.right():
@@ -590,17 +597,9 @@ class NoteDialogsMixin:
         return self.NOTE_COLORS
 
     def _open_color_palette(self):
-        dlg = QDialog(self, Qt.WindowType.Popup)
+        dlg, box = self._rounded_popup()
         dlg.setWindowTitle("")
-        dlg.setStyleSheet(f"""
-            QDialog {{
-                background: {UI.SURFACE};
-                border: 1px solid {UI.BORDER};
-                border-radius: 8px;
-            }}
-        """)
-
-        layout = QVBoxLayout(dlg)
+        layout = QVBoxLayout(box)
         layout.setContentsMargins(10, 10, 10, 10)
         layout.setSpacing(8)
 
@@ -744,7 +743,7 @@ class NoteDialogsMixin:
         # Position near menu button, but keep within screen bounds
         dlg.adjustSize()
         pos   = self.btn_menu.mapToGlobal(self.btn_menu.rect().bottomLeft())
-        screen = self.screen().availableGeometry()
+        screen = self._work_area()
         x = pos.x()
         y = pos.y()
         if x + dlg.width() > screen.right():

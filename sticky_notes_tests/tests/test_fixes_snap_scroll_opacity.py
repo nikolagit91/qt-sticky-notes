@@ -68,16 +68,16 @@ def _note(data=None):
 app._snap_to_grid, app._snap_to_notes, app._snap_size = True, False, False
 app._grid_size = 20
 panel = _FakeScreen(QRect(0, 32, 1920, 1048))   # top panel = 32 (NOT grid-aligned)
+app.screenAt = lambda p: panel
 
 n = _note({"id": "snap1", "geometry": [100, 32, 260, 200]})
-n.screen = lambda: panel            # note sits flush at panel edge (y=32)
+# note sits flush at panel edge (y=32)
 n._apply_snap()
 check("apply_snap: stays at panel edge, no bounce to 40",
       n.geometry().y() == 32)       # pre-fix: grid rounds 32→40, pushes DOWN
 
 # grid still works away from edges (107,205 → 100,200)
 n2 = _note({"id": "snap2", "geometry": [107, 205, 260, 200]})
-n2.screen = lambda: panel
 n2._apply_snap()
 check("apply_snap: grid still snaps mid-screen (100,200)",
       (n2.geometry().x(), n2.geometry().y()) == (100, 200))
@@ -85,7 +85,6 @@ check("apply_snap: grid still snaps mid-screen (100,200)",
 # note nudged ABOVE the panel → grid would send it to 0 (under panel); clamp
 # must pull it back onto the work area (32), never off-screen
 n3 = _note({"id": "snap3", "geometry": [300, 10, 260, 200]})
-n3.screen = lambda: panel
 n3._apply_snap()
 check("apply_snap: clamp keeps note on work area (y>=32)",
       n3.geometry().y() >= 32)

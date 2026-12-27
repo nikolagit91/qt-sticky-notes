@@ -63,7 +63,8 @@ def run(root, jobs, limit=120, **extra):
     """Run the runner; if it is still going after `limit` s, kill its whole
     session and return rc None (so a hanging runner fails this test, not hangs it)."""
     logs = os.path.join(root, "logs")
-    env = dict(os.environ, JOBS=str(jobs), SN_TEST_LOGS=logs, **extra)   # not the real suite's /tmp logs
+    # not the real suite's /tmp logs; TMPDIR: a killed worker can't remove its test's HOME
+    env = dict(os.environ, JOBS=str(jobs), SN_TEST_LOGS=logs, TMPDIR=root, **extra)
     p = subprocess.Popen([os.path.join(root, "sticky_notes_tests", "run_all.sh")], env=env,
                          stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                          start_new_session=True)
@@ -101,6 +102,24 @@ check("all pass → 4 PASS counted", "UKUPNO: 4 PASS, 0 FAIL" in out, out[-300:]
 gl = log_of(root, "golden_suite.py")
 check("logs land in SN_TEST_LOGS (the fake golden's log is there)",
       os.path.exists(gl) and open(gl).read().strip() == "ok", gl)
+
+# T51: the environment is separated BEFORE dbus-run-session. A test setting HOME
+# itself is too late: dconf reads through the test's HOME but writes through
+# dconf-service, which the private bus starts with the HOME it was given.
+SHOW_ENV = """import os
+print("HOME", os.environ["HOME"]); print("BACKEND", os.environ.get("GSETTINGS_BACKEND"))
+print("XDG", [k for k in ("XDG_CONFIG_HOME", "XDG_DATA_HOME", "XDG_CACHE_HOME", "XDG_STATE_HOME") if k in os.environ])
+"""
+root = fake_repo("env", {names[0]: SHOW_ENV, names[1]: SHOW_ENV, "golden_suite.py": OK})
+user_home = os.path.join(root, "user_home"); os.makedirs(user_home)
+rc, out = run(root, 2, HOME=user_home, XDG_CONFIG_HOME=user_home + "/.config")
+seen = [dict(l.split(" ", 1) for l in open(log_of(root, n)).read().splitlines() if " " in l) for n in names[:2]]
+homes = [d.get("HOME") for d in seen]
+check("tests don't get the user's HOME", user_home not in homes, homes)
+check("…each gets its own", homes[0] != homes[1], homes)
+check("…removed afterwards", not any(os.path.exists(h) for h in homes if h != user_home), homes)
+check("…and no XDG_* pointing back at the user's", [d.get("XDG") for d in seen] == ["[]", "[]"], seen)
+check("GSettings writes go to memory, not dconf", [d.get("BACKEND") for d in seen] == ["memory"] * 2, seen)
 
 root = fake_repo("red", {names[0]: OK, names[1]: BAD, names[2]: OK, "golden_suite.py": OK})
 rc, out = run(root, 2)

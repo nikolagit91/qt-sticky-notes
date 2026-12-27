@@ -292,6 +292,8 @@ _TRANSLATIONS = {
         "Global shortcut for new note": "Globale Tastenkombination für neue Notiz",
         "Global shortcut for new note from clipboard":
             "Globale Tastenkombination für Notiz aus Zwischenablage",
+        "This shortcut has no keys assigned. Set them in GNOME Settings → Keyboard → Custom Shortcuts.":
+            "Dieser Kurzbefehl hat keine Tasten. Lege sie unter GNOME-Einstellungen → Tastatur → Eigene Tastenkombinationen fest.",
         "Press {} anywhere to create a new note. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.":
             "Drücke {} an beliebiger Stelle, um eine neue Notiz zu erstellen. Änderbar unter GNOME-Einstellungen → Tastatur → Eigene Tastenkombinationen.",
         "Press {} anywhere to create a note from the clipboard. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.":
@@ -700,6 +702,8 @@ _TRANSLATIONS = {
         "Global shortcut for new note": "Atajo global para nueva nota",
         "Global shortcut for new note from clipboard":
             "Atajo global para nota desde el portapapeles",
+        "This shortcut has no keys assigned. Set them in GNOME Settings → Keyboard → Custom Shortcuts.":
+            "Este atajo no tiene teclas asignadas. Asígnalas en Configuración de GNOME → Teclado → Atajos personalizados.",
         "Press {} anywhere to create a new note. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.":
             "Pulsa {} en cualquier lugar para crear una nueva nota. Cámbialo en Configuración de GNOME → Teclado → Atajos personalizados.",
         "Press {} anywhere to create a note from the clipboard. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.":
@@ -1080,6 +1084,8 @@ _TRANSLATIONS = {
         'Requires GNOME (gsettings). Bind a shortcut manually instead.': 'Nécessite GNOME (gsettings). Définissez plutôt un raccourci manuellement.',
         'Global shortcut for new note': 'Raccourci global pour une nouvelle note',
         'Global shortcut for new note from clipboard': 'Raccourci global pour une note depuis le presse-papiers',
+        "This shortcut has no keys assigned. Set them in GNOME Settings → Keyboard → Custom Shortcuts.":
+            "Ce raccourci n'a aucune touche attribuée. Définissez-la dans Paramètres GNOME → Clavier → Raccourcis personnalisés.",
         'Press {} anywhere to create a new note. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.': "Appuyez sur {} n'importe où pour créer une nouvelle note. Modifiable dans Paramètres GNOME → Clavier → Raccourcis personnalisés.",
         'Press {} anywhere to create a note from the clipboard. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.': "Appuyez sur {} n'importe où pour créer une note à partir du presse-papiers. Modifiable dans Paramètres GNOME → Clavier → Raccourcis personnalisés.",
         'Registers a GNOME shortcut ({}) to create a new note.': 'Enregistre un raccourci GNOME ({}) pour créer une nouvelle note.',
@@ -1419,6 +1425,8 @@ _TRANSLATIONS = {
         "Global shortcut for new note": "Globalni prečac za novu bilješku",
         "Global shortcut for new note from clipboard":
             "Globalni prečac za bilješku iz međuspremnika",
+        "This shortcut has no keys assigned. Set them in GNOME Settings → Keyboard → Custom Shortcuts.":
+            "Ovaj prečac nema dodijeljene tipke. Postavite ih u GNOME Postavke → Tipkovnica → Prilagođeni prečaci.",
         "Press {} anywhere to create a new note. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.":
             "Pritisnite {} bilo gdje za novu bilješku. Promijenite ga u GNOME Postavke → Tipkovnica → Prilagođeni prečaci.",
         "Press {} anywhere to create a note from the clipboard. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.":
@@ -1789,6 +1797,8 @@ _TRANSLATIONS = {
         'Requires GNOME (gsettings). Bind a shortcut manually instead.': 'Требуется GNOME (gsettings). Вместо этого назначьте сочетание клавиш вручную.',
         'Global shortcut for new note': 'Глобальное сочетание клавиш для новой заметки',
         'Global shortcut for new note from clipboard': 'Глобальное сочетание клавиш для заметки из буфера обмена',
+        "This shortcut has no keys assigned. Set them in GNOME Settings → Keyboard → Custom Shortcuts.":
+            "Этому сочетанию не назначены клавиши. Задайте их в Параметрах GNOME → Клавиатура → Пользовательские комбинации клавиш.",
         'Press {} anywhere to create a new note. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.': "Нажмите {} в любом месте, чтобы создать новую заметку. Измените сочетание в Параметрах GNOME → Клавиатура → Пользовательские комбинации клавиш.",
         'Press {} anywhere to create a note from the clipboard. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.': "Нажмите {} в любом месте, чтобы создать заметку из буфера обмена. Измените сочетание в Параметрах GNOME → Клавиатура → Пользовательские комбинации клавиш.",
         'Registers a GNOME shortcut ({}) to create a new note.': 'Регистрирует сочетание клавиш GNOME ({}) для создания новой заметки.',
@@ -2100,6 +2110,8 @@ _TRANSLATIONS = {
         'Requires GNOME (gsettings). Bind a shortcut manually instead.': '需要 GNOME（gsettings）。请改为手动绑定快捷键。',
         'Global shortcut for new note': '新建便签的全局快捷键',
         'Global shortcut for new note from clipboard': '从剪贴板新建便签的全局快捷键',
+        "This shortcut has no keys assigned. Set them in GNOME Settings → Keyboard → Custom Shortcuts.":
+            "此快捷键未指定按键。请在 GNOME 设置 → 键盘 → 自定义快捷键中设置。",
         'Press {} anywhere to create a new note. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.': '在任意位置按 {} 即可新建便签。可在 GNOME 设置 → 键盘 → 自定义快捷键中重新绑定。',
         'Press {} anywhere to create a note from the clipboard. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.': '在任意位置按 {} 即可从剪贴板内容新建便签。可在 GNOME 设置 → 键盘 → 自定义快捷键中重新绑定。',
         'Registers a GNOME shortcut ({}) to create a new note.': '注册一个 GNOME 快捷键（{}）用于新建便签。',
@@ -2439,6 +2451,8 @@ _TRANSLATIONS = {
         "Global shortcut for new note": "Atalho global para nova nota",
         "Global shortcut for new note from clipboard":
             "Atalho global para nota a partir da área de transferência",
+        "This shortcut has no keys assigned. Set them in GNOME Settings → Keyboard → Custom Shortcuts.":
+            "Este atalho não tem teclas atribuídas. Defina-as em Configurações do GNOME → Teclado → Atalhos personalizados.",
         "Press {} anywhere to create a new note. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.":
             "Pressione {} em qualquer lugar para criar uma nova nota. Altere o atalho em Configurações do GNOME → Teclado → Atalhos personalizados.",
         "Press {} anywhere to create a note from the clipboard. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.":
@@ -2832,6 +2846,8 @@ _TRANSLATIONS = {
         "Global shortcut for new note": "Scorciatoia globale per una nuova nota",
         "Global shortcut for new note from clipboard":
             "Scorciatoia globale per una nota dagli appunti",
+        "This shortcut has no keys assigned. Set them in GNOME Settings → Keyboard → Custom Shortcuts.":
+            "Questa scorciatoia non ha tasti assegnati. Impostali in GNOME Impostazioni → Tastiera → Scorciatoie personalizzate.",
         "Press {} anywhere to create a new note. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.":
             "Premi {} ovunque per creare una nuova nota. Modifica la scorciatoia in GNOME Impostazioni → Tastiera → Scorciatoie personalizzate.",
         "Press {} anywhere to create a note from the clipboard. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.":
@@ -3241,6 +3257,8 @@ _TRANSLATIONS = {
         "Global shortcut for new note": "Globalny skrót do nowej notatki",
         "Global shortcut for new note from clipboard":
             "Globalny skrót do notatki ze schowka",
+        "This shortcut has no keys assigned. Set them in GNOME Settings → Keyboard → Custom Shortcuts.":
+            "Ten skrót nie ma przypisanych klawiszy. Ustaw je w GNOME Ustawienia → Klawiatura → Niestandardowe skróty.",
         "Press {} anywhere to create a new note. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.":
             "Naciśnij {} w dowolnym miejscu, aby utworzyć nową notatkę. Zmień skrót w GNOME Ustawienia → Klawiatura → Niestandardowe skróty.",
         "Press {} anywhere to create a note from the clipboard. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.":
@@ -3655,6 +3673,8 @@ _TRANSLATIONS = {
         "Global shortcut for new note": "新規メモのグローバルショートカット",
         "Global shortcut for new note from clipboard":
             "クリップボードから新規メモを作成するグローバルショートカット",
+        "This shortcut has no keys assigned. Set them in GNOME Settings → Keyboard → Custom Shortcuts.":
+            "このショートカットにはキーが割り当てられていません。GNOME の設定 → キーボード → カスタムショートカットで設定してください。",
         "Press {} anywhere to create a new note. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.":
             "どこでも {} を押すと新しいメモを作成します。GNOME の設定 → キーボード → カスタムショートカットで変更できます。",
         "Press {} anywhere to create a note from the clipboard. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.":

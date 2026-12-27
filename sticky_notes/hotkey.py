@@ -159,6 +159,19 @@ def get_state(hk: "Hotkey") -> "tuple[bool, str]":
         return (False, "")
 
 
+def exists(hk: "Hotkey") -> "bool | None":
+    """Is our entry in GNOME's list? None = can't be read, which must not pass
+    for "the user deleted it" (get_state() says False to both)."""
+    Gio = _gio()
+    if Gio is None:
+        return None
+    try:
+        return _find_our_path(Gio, Gio.Settings.new(_MEDIA_KEYS_SCHEMA), hk.name) is not None
+    except Exception as e:
+        print(f"[hotkey] read failed: {e}")
+        return None
+
+
 def command_is_current(hk: "Hotkey") -> bool:
     """True if the registered shortcut's command matches what we'd write now
     (``command_for``). A False means the stored command is stale — the app moved,

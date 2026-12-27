@@ -5943,7 +5943,7 @@ class NoteHeader(QFrame):
             Qt.Key.Key_Down:  (0,  d),
         }
         dx, dy = deltas[key]
-        screen = self.note.screen().availableGeometry()
+        screen = self.note._work_area()
         x = max(screen.left(), min(base_x + dx, screen.right()  - self.note.width()))
         y = max(screen.top(),  min(base_y + dy, screen.bottom() - self.note.height()))
         self.note.move(x, y)

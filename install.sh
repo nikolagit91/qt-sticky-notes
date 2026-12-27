@@ -4,7 +4,8 @@
 #
 # Installs the required system packages, copies the app to a stable location,
 # and launches it once so it registers its app-menu launcher, autostart entry
-# and the three global shortcuts. Re-runnable (updates the copied code).
+# and the three global shortcuts. Re-runnable: updates the copied code, and a
+# running app is asked to save and quit so the new version takes over.
 #
 # Usage:   ./install.sh        (NOT with sudo — it asks for the password itself)
 # Install dir can be overridden:   INSTALL_DIR=~/Applications/sticky-notes ./install.sh
@@ -43,6 +44,22 @@ command -v apt-get >/dev/null 2>&1 || {
     err "This is not a Debian/Ubuntu system (no apt). See docs/INSTALL.md for the manual route."
     exit 1
 }
+# What gets replaced is "$INSTALL_DIR/sticky_notes", and it must be the app. With
+# INSTALL_DIR=~/.local/share it is the DATA folder of the same name: replacing it
+# deleted every note and every backup.
+INSTALL_DIR="$(realpath -m -- "$INSTALL_DIR")"
+DEST="$INSTALL_DIR/sticky_notes"
+if [ "$(realpath -m -- "$DEST")" = "$(realpath -m -- "$HOME/.local/share/sticky_notes")" ]; then
+    err "INSTALL_DIR can't be $INSTALL_DIR"
+    err "Your notes live there (the sticky_notes folder); installing would delete them."
+    err "Choose another folder, or just run:  ./install.sh"
+    exit 1
+fi
+if [ -e "$DEST" ] && [ ! -f "$DEST/__main__.py" ] && [ -n "$(ls -A -- "$DEST")" ]; then
+    err "$DEST exists and is not this app — leaving it alone."
+    err "Choose another folder (INSTALL_DIR=…) or move that one away."
+    exit 1
+fi
 
 # ── 1) System packages ────────────────────────────────────────────────────────
 info "Installing system packages (will ask for your sudo password)…"
@@ -73,18 +90,53 @@ ok "Modules present."
 # so the code must live somewhere it won't be moved from afterwards.
 info "Copying the app to $INSTALL_DIR …"
 mkdir -p "$INSTALL_DIR"
-rm -rf "${INSTALL_DIR:?}/sticky_notes"
-cp -a "$SRC" "$INSTALL_DIR/sticky_notes"
-find "$INSTALL_DIR/sticky_notes" -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null || true
+# Copy next to the old one and swap at the end: the source may BE the old one
+# (install.sh run from the installation folder — it used to delete itself).
+NEW="$INSTALL_DIR/.sticky_notes.new"
+rm -rf "${NEW:?}"
+cp -a "$SRC" "$NEW" || { rm -rf "${NEW:?}"; err "Copying failed; the old version was not touched."; exit 1; }
+find "$NEW" -name __pycache__ -type d -prune -exec rm -rf {} + 2>/dev/null || true
+
+# A running app would keep the old version on: the new process finds it on the
+# bus, hands over and exits. TERM = save and quit, as at logout.
+running_pid() {
+    python3 - <<'PY' 2>/dev/null || true
+from gi.repository import Gio, GLib
+bus = Gio.bus_get_sync(Gio.BusType.SESSION)
+print(bus.call_sync("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus",
+                    "GetConnectionUnixProcessID", GLib.Variant("(s)", ("org.stickynotes.StickyNotes",)),
+                    None, 0, 5000, None).unpack()[0])
+PY
+}
+if [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
+    PID="$(running_pid)"
+    if [ -n "$PID" ]; then
+        info "The app is running — saving notes and closing the old version…"
+        kill -TERM "$PID" 2>/dev/null || true
+        # Gone = its name is off the bus; that is what the new process looks at.
+        # Usually a second; over 9 s was measured once.
+        END=$((SECONDS + ${QUIT_WAIT:-30}))
+        while [ "$(running_pid)" = "$PID" ] && [ "$SECONDS" -lt "$END" ]; do sleep 0.2; done
+        if [ "$(running_pid)" = "$PID" ]; then
+            rm -rf "${NEW:?}"
+            err "The old version did not quit, so it was not replaced."
+            err "Quit it (top-bar icon → Quit) and run ./install.sh again."
+            exit 1
+        fi
+    fi
+fi
+rm -rf "${DEST:?}"
+mv "$NEW" "$DEST"
 ok "Code in place."
 
 # ── 4) First run — registers launcher, autostart entry and global shortcuts ───
 if [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
-    info "Launching for the first time (registers launcher, autostart and shortcuts)…"
+    info "Launching (registers launcher, autostart and shortcuts)…"
     ( cd "$INSTALL_DIR" && nohup python3 -m sticky_notes >/dev/null 2>&1 & )
     ok "Launched — the tray icon should appear in the top bar."
 else
-    info "No graphical session; run it manually once you log in:"
+    info "No graphical session; run it manually once you log in"
+    info "(if the app is already running, quit it first — the old version stays on until then):"
     info "  cd \"$INSTALL_DIR\" && python3 -m sticky_notes"
 fi
 
