@@ -29,10 +29,10 @@ def check(name, cond, detail=""):
 from PyQt6.QtWidgets import QApplication, QDialog, QPushButton, QMessageBox
 QMessageBox.information = staticmethod(lambda *a, **k: None)
 from PyQt6.QtCore import Qt
-from PyQt6.QtGui import QDesktopServices
 from PyQt6.QtTest import QTest
 opened = []
-QDesktopServices.openUrl = staticmethod(lambda u: opened.append(u.toString()) or True)
+import sticky_notes.app
+sticky_notes.app._open_url = opened.append
 from sticky_notes.app import StickyNotesApp
 app = StickyNotesApp(sys.argv[:1])
 

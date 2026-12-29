@@ -2,6 +2,26 @@
 
 import os
 
+# ── Environment of the programs we start ──────────────────────────────────────
+# __main__ changes these for OUR process only. Kept here as they were, because this
+# module is loaded before it does (from the package's __init__).
+_ENV_BEFORE_US = {k: os.environ.get(k)
+                  for k in ("QT_QPA_PLATFORM", "QT_SCALE_FACTOR", "NO_AT_BRIDGE", "GTK_MODULES")}
+
+
+def outside_env() -> dict:
+    """The environment for a program we start: the current one without our own
+    display settings. With UI Scale 150 % a Qt program opened from a link would be
+    enlarged too (review O-136)."""
+    env = dict(os.environ)
+    for k, v in _ENV_BEFORE_US.items():
+        if v is None:
+            env.pop(k, None)
+        else:
+            env[k] = v
+    return env
+
+
 # ── Data storage ──────────────────────────────────────────────────────────────
 DATA_DIR      = os.path.expanduser("~/.local/share/sticky_notes")
 DATA_FILE     = os.path.join(DATA_DIR, "notes.json")

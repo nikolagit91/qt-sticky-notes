@@ -14,19 +14,21 @@ from PyQt6.QtWidgets import (
     QMessageBox, QTabWidget, QListWidget, QSlider, QTimeEdit, QFrame,
     QScrollArea, QAbstractSpinBox,
 )
-from PyQt6.QtCore import Qt, QTimer, QTime, QUrl, QSize, QEvent, QObject
-from PyQt6.QtGui import QFont, QFontDatabase, QPixmapCache, QDesktopServices
+from PyQt6.QtCore import Qt, QTimer, QTime, QSize, QEvent, QObject
+from PyQt6.QtGui import QFont, QFontDatabase, QPixmapCache
 from PyQt6 import sip
 
 from .config import (
     DATA_DIR, DATA_FILE, TRASH_FILE, ARCHIVE_FILE, SETTINGS_FILE, APP_VERSION,
     ACTIVE_LIMIT, ARCHIVE_LIMIT, TRASH_LIMIT, DONATE_URL, GITHUB_URL,
+    outside_env,
 )
 from .icons import create_tray_icon, checkmark_png_path, about_icon_pixmap, coffee_button_icon
 from .theme import (
     UI, apply_theme, settings_dialog_style, message_box_style,
     _btn_primary, _btn_secondary,
 )
+from .widgets import _open_url
 from .note import StickyNote
 from .manager import NotesManager
 from .ipc import SingleInstance
@@ -392,7 +394,7 @@ class StickyNotesApp(StorageMixin, SettingsMixin, TrayMixin, QApplication):
             if dlg is not None and not sip.isdeleted(dlg):
                 dlg.close()
         note.hide()
-        note.stop_timers()      # all six — see StickyNote.stop_timers
+        note.stop_timers()      # all of them — see StickyNote.stop_timers
         note.deleteLater()
 
     def move_note_to_trash(self, note_id: str):
@@ -653,6 +655,7 @@ class StickyNotesApp(StorageMixin, SettingsMixin, TrayMixin, QApplication):
             self._ensure_on_screen(widget)   # rescue notes stranded on an unplugged monitor
             widget.raise_()
             widget.activateWindow()
+            x11.activate(int(widget.winId()))    # Qt's own request may be refused (K-274)
         except RuntimeError:
             pass
 
@@ -876,11 +879,16 @@ class StickyNotesApp(StorageMixin, SettingsMixin, TrayMixin, QApplication):
             # as Settings/About: closing it should return to whatever was behind
             # it, not pull every note to the front of other apps.
         self._manager.refresh()
-        screen = self.primaryScreen().availableGeometry()
-        self._manager.move(
-            screen.center().x() - self._manager.width()  // 2,
-            screen.center().y() - self._manager.height() // 2,
-        )
+        # Only when it opens; an open one stays where it is. GNOME answers a move of
+        # a maximized window by un-maximizing it at its present size (the one it had
+        # before is lost), and one on half the screen ends up partly below it
+        # (review O-135, O-140). One left on no screen: _ensure_on_screen, below.
+        if not self._manager.isVisible():
+            screen = self.primaryScreen().availableGeometry()
+            self._manager.move(
+                screen.center().x() - self._manager.width()  // 2,
+                screen.center().y() - self._manager.height() // 2,
+            )
         # The Manager and the Settings/About dialogs are all NORMAL-type windows
         # now (see NotesManager.__init__ and _show_window), so the WM stacks them
         # by raise order instead of keeping DIALOG-type windows above the Manager
@@ -899,9 +907,9 @@ class StickyNotesApp(StorageMixin, SettingsMixin, TrayMixin, QApplication):
         too. Re-detaching each note clears that transient relationship (see
         x11.detach_window_group), making them independent top-levels.
 
-        Runs deferred after a pin toggle: pinning recreates the pinned window
-        (setFlags), which makes Qt re-set WM_TRANSIENT_FOR on it, and can prompt
-        the WM to re-group — so we clear it again once things have settled.
+        Runs deferred after a pin toggle, as a safety net: pinning no longer
+        recreates the window (see StickyNote._toggle_pin), but the change of layer
+        can prompt the WM to re-group — so we clear it once things have settled.
         """
         for n in list(self.notes.values()):
             try:
@@ -1091,12 +1099,17 @@ X-GNOME-Autostart-enabled=true
                 (hotkey.NEW_NOTE, "_hotkey_enabled", "_hotkey_binding"),
                 (hotkey.NEW_NOTE_CLIP, "_hotkey_clip_enabled", "_hotkey_clip_binding"),
                 (hotkey.SEARCH, "_hotkey_search_enabled", "_hotkey_search_binding")):
-            if hk.arg in created and hotkey.exists(hk) is False:
+            there = hotkey.exists(hk)
+            if hk.arg in created and there is False:
                 setattr(self, enabled, False)
+            elif hk.arg not in created and there and not hotkey.has_our_name(hk):
+                # Not known as ours, but it does our work: shown as on. Left "off",
+                # the sync would delete the user's own shortcut (review O-147).
+                setattr(self, enabled, True)
             self._sync_hotkey(hk, getattr(self, enabled), binding)
             there = hotkey.exists(hk)
             if there is not None:
-                (created.add if there else created.discard)(hk.arg)
+                (created.add if there and getattr(self, enabled) else created.discard)(hk.arg)
         if created != self._hotkeys_created:
             self._hotkeys_created = created
             self._save_backup_settings()
@@ -1167,7 +1180,7 @@ X-GNOME-Autostart-enabled=true
             extra = " --open-settings" if reopen_settings else ""
             cmd = (f'while kill -0 {pid} 2>/dev/null; do sleep 0.05; done; '
                    f'exec "{py}" -m sticky_notes{extra}')
-            subprocess.Popen(["sh", "-c", cmd], start_new_session=True)
+            subprocess.Popen(["sh", "-c", cmd], start_new_session=True, env=outside_env())
         except Exception as e:
             print(f"[restart] could not relaunch: {e}")
             return
@@ -1214,6 +1227,7 @@ X-GNOME-Autostart-enabled=true
                 self._pull_to_current_workspace(w)
                 w.raise_()
                 w.activateWindow()
+                x11.activate(int(w.winId()))     # as in _bring_to_front
                 return True
         return False
 
@@ -2566,7 +2580,7 @@ X-GNOME-Autostart-enabled=true
             donate.setIconSize(QSize(_coffee_px, _coffee_px))
         else:
             donate.setText("☕  " + _coffee_label)
-        donate.clicked.connect(lambda: QDesktopServices.openUrl(QUrl(DONATE_URL)))
+        donate.clicked.connect(lambda: _open_url(DONATE_URL))
 
         github = QLabel(
             f'<a href="{GITHUB_URL}" style="color: {UI.ACCENT}; text-decoration: none;">'
@@ -2574,7 +2588,7 @@ X-GNOME-Autostart-enabled=true
         )
         github.setAlignment(Qt.AlignmentFlag.AlignCenter)
         github.setStyleSheet("font-size: 13px;")
-        github.setOpenExternalLinks(True)
+        github.linkActivated.connect(_open_url)
         # Let the link itself own the hand cursor (Qt shows it over the anchor
         # text only). A widget-wide setCursor would put the hand over the label's
         # empty padding too, implying dead space is clickable.

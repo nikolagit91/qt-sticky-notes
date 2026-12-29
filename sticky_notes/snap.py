@@ -25,6 +25,11 @@ def snap_size(w: int, h: int, grid: int) -> tuple[int, int]:
     return max(grid, snap_to_grid(w, grid)), max(grid, snap_to_grid(h, grid))
 
 
+def spans(pos: int, size: int, start: int, length: int, threshold: int = 10) -> bool:
+    """True if both ends lie within threshold of the ends of start..start+length."""
+    return abs(pos - start) <= threshold and abs(pos + size - start - length) <= threshold
+
+
 def _snap_axis(pos: int, size: int, others_1d, grid: int,
                use_grid: bool, use_notes: bool, threshold: int) -> int:
     """Snap one axis. others_1d is a list of (start, length) for the other notes

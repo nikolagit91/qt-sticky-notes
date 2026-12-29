@@ -17,6 +17,7 @@ from PyQt6.QtGui import (
     QFontDatabase, QFontInfo, QTextDocument, QKeyEvent,
 )
 
+from .config import outside_env
 from .i18n import tr
 from .safe_doc import NOTHING_THERE, SafeDocument
 from .icons import _make_lock_icon, _SVG_COPY, _HAS_SVG
@@ -279,6 +280,7 @@ def _open_url(href: str):
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             start_new_session=True,
+            env=outside_env(),
         )
     except Exception:
         QDesktopServices.openUrl(QUrl(href))
@@ -5890,6 +5892,13 @@ class NoteHeader(QFrame):
     def mouseMoveEvent(self, event):
         if self._dragging:
             delta = event.globalPosition().toPoint() - self._drag_origin
+            if self.note.isMaximized():
+                # Moved, it would lose the size it had before (review K-271). A
+                # drag gives it that size back; the next one moves it.
+                if delta.manhattanLength() >= QApplication.startDragDistance():
+                    self._dragging = False
+                    self.note.showNormal()
+                return
             self.note.move(self._note_origin + delta)
 
     def mouseDoubleClickEvent(self, event):
@@ -5913,7 +5922,7 @@ class NoteHeader(QFrame):
             self.note._apply_snap()        # snap at the final drop position (self-guards if snapping off)
 
     def keyPressEvent(self, event):
-        if self.note.locked:
+        if self.note.locked or self.note.isMaximized():    # K-271, as above
             super().keyPressEvent(event)
             return
         key = event.key()
@@ -5929,6 +5938,8 @@ class NoteHeader(QFrame):
             # pixel only to be snapped straight back. The position is aligned to
             # the grid first so every press lands exactly on a line. To move
             # freely or nudge off the grid, turn Snap to grid off in Settings.
+            # Only along the way it moves: flush with the top edge, which is no
+            # grid line, a note dropped at every step sideways (review O-141).
             grid  = max(1, getattr(app, "_grid_size", 20))
             d     = (5 if shift else 1) * grid      # Shift jumps several cells
             base_x = round(self.note.x() / grid) * grid
@@ -5943,8 +5954,11 @@ class NoteHeader(QFrame):
             Qt.Key.Key_Down:  (0,  d),
         }
         dx, dy = deltas[key]
-        screen = self.note._work_area()
-        x = max(screen.left(), min(base_x + dx, screen.right()  - self.note.width()))
-        y = max(screen.top(),  min(base_y + dy, screen.bottom() - self.note.height()))
+        screen = self.note._work_area()      # right()/bottom() is its last pixel, not its end (O-144)
+        x, y = self.note.x(), self.note.y()
+        if dx:
+            x = max(screen.left(), min(base_x + dx, screen.left() + screen.width()  - self.note.width()))
+        else:
+            y = max(screen.top(),  min(base_y + dy, screen.top()  + screen.height() - self.note.height()))
         self.note.move(x, y)
         self.note._save_timer.start(400)

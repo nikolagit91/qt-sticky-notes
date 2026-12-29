@@ -22,6 +22,13 @@ the app to a stable location (`~/.local/share/sticky-notes-app`), and runs it
 once — registering the launcher, autostart, and shortcuts. Then skip to
 **"How to use it"** below.
 
+Run it **without `sudo`** in front — it refuses to run as root, because everything
+would land in root's home instead of yours.
+
+**Updating:** the same, from the folder with the new version. If the app is running,
+the script asks it to save your notes and quit, then starts the new version. Your
+notes are not touched.
+
 The rest of this document is the **manual** route (the same thing, step by step).
 
 ---
@@ -144,7 +151,14 @@ Your notes persist across restarts and logins.
 
 1. Turn off "Start automatically on login" in Settings (or delete
    `~/.config/autostart/sticky_notes.desktop`).
-2. Delete the app folder (`~/Applications/sticky_notes`).
-3. (Optional) delete data: `~/.local/share/sticky_notes/` and the launcher entry
-   `~/.local/share/applications/sticky-notes.desktop`.
-4. (Optional) remove the three shortcuts in GNOME Settings → Keyboard → Custom Shortcuts.
+2. Quit the app: top-bar icon → *Quit*. While it runs, it would write some of what
+   you delete back again.
+3. Delete the app folder: `~/.local/share/sticky-notes-app` if you installed it with
+   `install.sh`, or `~/Applications/sticky_notes` if you went the manual way.
+4. Delete the app-menu entry: `~/.local/share/applications/sticky-notes.desktop`.
+5. (Optional) remove the three shortcuts in GNOME Settings → Keyboard → Custom Shortcuts.
+6. (Optional) delete your notes, settings and backups: `~/.local/share/sticky_notes/`.
+   **This cannot be undone.**
+
+> **If you install it again later** and kept your data: shortcuts you removed don't come
+> back by themselves. Turn them on in the app's Settings (one checkbox per shortcut).

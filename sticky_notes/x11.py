@@ -133,8 +133,8 @@ def _disp():
 def detach_window_group(win_id: int) -> bool:
     """Give `win_id` its own X11 window group so Mutter stops stacking it with the
     app's other notes. Sets BOTH WM_CLIENT_LEADER and WM_HINTS.window_group to the
-    window itself (§11 of the handoff — the version the user confirmed working on
-    the Tool windows). Best-effort: no-op on Wayland / without libX11 / on error.
+    window itself (the version the user confirmed working on the Tool windows).
+    Best-effort: no-op on Wayland / without libX11 / on error.
 
     NOTE: setting the leader to SELF is not the same as deleting it. Deleting
     WM_CLIENT_LEADER let Mutter fall back to grouping the windows by application
@@ -196,6 +196,40 @@ def set_skip_taskbar(win_id: int) -> bool:
         lib.XChangeProperty(dpy, ctypes.c_ulong(win_id), state, _XA_ATOM, 32,
                             _PROP_MODE_REPLACE, ctypes.cast(arr, ctypes.c_void_p),
                             len(atoms))
+        lib.XFlush(dpy)
+        return True
+    except Exception:
+        return False
+
+
+def set_maximizable(win_id: int, allowed: bool) -> bool:
+    """Tell the WM whether the window may be maximized (_MOTIF_WM_HINTS, the
+    `functions` field; the others, like "no frame", stay as Qt set them). For a
+    note that is just being shown: Mutter maximizes a window that covers about 80 %
+    of the work area when it maps it, unless the window can't be maximized
+    (measured, review K-273). Best-effort; no-op off X11 / on error."""
+    if not win_id:
+        return False
+    try:
+        lib = _libx11()
+        dpy = _disp()
+        win = ctypes.c_ulong(win_id)
+        atom = lib.XInternAtom(dpy, b"_MOTIF_WM_HINTS", False)
+        at, fmt = ctypes.c_ulong(), ctypes.c_int()
+        n, after, data = ctypes.c_ulong(), ctypes.c_ulong(), ctypes.c_void_p()
+        hints = (ctypes.c_ulong * 5)()       # flags, functions, decorations, input mode, status
+        rc = lib.XGetWindowProperty(dpy, win, atom, 0, 5, False, atom,
+                                    ctypes.byref(at), ctypes.byref(fmt), ctypes.byref(n),
+                                    ctypes.byref(after), ctypes.byref(data))
+        if data.value:
+            if rc == 0 and fmt.value == 32 and n.value == 5:
+                hints[:] = ctypes.cast(data, ctypes.POINTER(ctypes.c_ulong))[0:5]
+            lib.XFree(data)
+        hints[0] |= 1                        # MWM_HINTS_FUNCTIONS: the field counts
+        # MWM_FUNC_ALL, or RESIZE | MOVE | MINIMIZE | CLOSE
+        hints[1] = 1 if allowed else 2 | 4 | 8 | 32
+        lib.XChangeProperty(dpy, win, atom, atom, 32, _PROP_MODE_REPLACE,
+                            ctypes.byref(hints), 5)
         lib.XFlush(dpy)
         return True
     except Exception:
@@ -343,6 +377,37 @@ def restack_below(win_id: int) -> bool:
         root = lib.XDefaultRootWindow(dpy)
         mask = _SUBSTRUCTURE_REDIRECT | _SUBSTRUCTURE_NOTIFY
         lib.XSendEvent(dpy, root, False, mask, ctypes.byref(ev))
+        lib.XFlush(dpy)
+        return True
+    except Exception:
+        return False
+
+
+def activate(win_id: int) -> bool:
+    """Ask the WM to raise and focus a MAPPED window, as a taskbar does (EWMH
+    _NET_ACTIVE_WINDOW, pager source indication, no time).
+
+    Why not just QWidget.activateWindow(): it sends the time of the last X event
+    Qt got. While the user works in a Wayland app we get none, so that time is
+    older than the user's last action and Mutter refuses — the window is only
+    marked "demands attention" (review 2026-12 K-274). Without a time Mutter takes
+    the present one. Best-effort; no-op off X11 / on error."""
+    if not win_id:
+        return False
+    try:
+        lib = _libx11()
+        dpy = _disp()
+        ev = _XEvent()
+        ev.xclient.type = _CLIENT_MESSAGE
+        ev.xclient.send_event = 1
+        ev.xclient.display = dpy
+        ev.xclient.window = win_id
+        ev.xclient.message_type = lib.XInternAtom(dpy, b"_NET_ACTIVE_WINDOW", False)
+        ev.xclient.format = 32
+        ev.xclient.data[0] = 2          # source indication: pager
+        ev.xclient.data[1] = 0          # time: not known
+        mask = _SUBSTRUCTURE_REDIRECT | _SUBSTRUCTURE_NOTIFY
+        lib.XSendEvent(dpy, lib.XDefaultRootWindow(dpy), False, mask, ctypes.byref(ev))
         lib.XFlush(dpy)
         return True
     except Exception:

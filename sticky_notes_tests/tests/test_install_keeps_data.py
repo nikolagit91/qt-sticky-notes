@@ -1,5 +1,6 @@
 """install.sh never deletes notes, nor its own code, and an update takes over
-from the running app (review 2026-12 K-265, K-266, K-268).
+from the running app (review 2026-12 K-265, K-266, K-268); somebody else's
+broken package source doesn't stop it (O-137).
 
 K-266: the step before copying was `rm -rf "$INSTALL_DIR/sticky_notes"`. With
 INSTALL_DIR=~/.local/share that IS the data folder: all notes and all backups
@@ -132,6 +133,21 @@ rc, out = install(h, h + "/pkg")
 check("update replaces the code", rc == 0 and code(inst) == STUB % "NEW", (rc, out[-300:]))
 check("…and leaves no module of the old version", not os.path.exists(inst + "/sticky_notes/removed_module.py"))
 check("…nor anything else next to it", sorted(os.listdir(inst)) == ["install.sh", "sticky_notes"], os.listdir(inst))
+
+# ── O-137: `apt-get update` fails when ANY source on the computer is broken ──
+def apt_fails(word):
+    h = home(); package(h + "/pkg"); write(h + "/../bin/sudo", f'#!/bin/sh\necho "$*" >> "{h}/sudo.log"\ncase "$*" in *"{word}"*) exit 100;; esac\n')
+    rc, out = install(h, h + "/pkg")
+    return rc, out, code(h + "/.local/share/sticky-notes-app"), read(h + "/sudo.log")
+rc, out, got, sudo = apt_fails("apt-get update")
+check("a broken package source: installed all the same", rc == 0 and got == STUB % "NEW", (rc, out[-300:]))
+check("…the packages are still asked for", "apt-get install" in sudo, sudo)
+rc, out, got, sudo = apt_fails("apt-get install")
+check("packages that can't be installed do stop it", rc != 0 and got is None, (rc, out[-300:]))
+
+rc, out, got, sudo = apt_fails("")                       # O-142: a wrong password
+check("a wrong password stops it at once, without blaming the package sources",
+      rc != 0 and got is None and len(sudo.splitlines()) == 1 and out.count("▸") == 1, (rc, sudo, out))
 
 # ── K-268: the app is running ────────────────────────────────────────────────
 def running_update(old):

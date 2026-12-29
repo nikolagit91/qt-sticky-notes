@@ -73,8 +73,8 @@ SEARCH        = Hotkey("Sticky Notes — Search Notes",
 # WHAT THIS MEANS IF THE FEATURE IS EVER RECONSIDERED: a global "surface notes"
 # hotkey would work fine against ordinary applications, and would still NOT work
 # against an always-on-top one. Beating those needs EWMH _NET_WM_STATE_ABOVE, and
-# that road was explored and rejected in the same session — see the ABOVE-pulse
-# post-mortem in PROJEKAT_HANDOFF.md (notes then never drop back down).
+# that road was explored and rejected in the same session (notes then never drop
+# back down).
 #
 # Feature deliberately still absent — the user has not asked for it back.
 
@@ -120,15 +120,20 @@ def command_for(hk: "Hotkey") -> str:
     return f"{shlex.quote(wrapper)} {hk.arg}"
 
 
-def _find_our_path(Gio, media_keys, name) -> "str | None":
+def _find_our_path(Gio, media_keys, hk) -> "str | None":
+    """The entry with our name, else one that runs our command: the user may have
+    renamed it in GNOME Settings (review O-147)."""
+    renamed = None
     for path in media_keys.get_strv(_LIST_KEY):
         try:
             kb = Gio.Settings.new_with_path(_CUSTOM_SCHEMA, path)
-            if kb.get_string("name") == name:
+            if kb.get_string("name") == hk.name:
                 return path
+            if renamed is None and kb.get_string("command") == command_for(hk):
+                renamed = path
         except Exception:
             continue
-    return None
+    return renamed
 
 
 def _next_free_path(existing) -> str:
@@ -149,7 +154,7 @@ def get_state(hk: "Hotkey") -> "tuple[bool, str]":
         return (False, "")
     try:
         media_keys = Gio.Settings.new(_MEDIA_KEYS_SCHEMA)
-        path = _find_our_path(Gio, media_keys, hk.name)
+        path = _find_our_path(Gio, media_keys, hk)
         if path is None:
             return (False, "")
         kb = Gio.Settings.new_with_path(_CUSTOM_SCHEMA, path)
@@ -166,10 +171,23 @@ def exists(hk: "Hotkey") -> "bool | None":
     if Gio is None:
         return None
     try:
-        return _find_our_path(Gio, Gio.Settings.new(_MEDIA_KEYS_SCHEMA), hk.name) is not None
+        return _find_our_path(Gio, Gio.Settings.new(_MEDIA_KEYS_SCHEMA), hk) is not None
     except Exception as e:
         print(f"[hotkey] read failed: {e}")
         return None
+
+
+def has_our_name(hk: "Hotkey") -> bool:
+    """False only for an entry found by its command: renamed, or the user's own."""
+    Gio = _gio()
+    if Gio is None:
+        return True
+    try:
+        path = _find_our_path(Gio, Gio.Settings.new(_MEDIA_KEYS_SCHEMA), hk)
+        return path is None or \
+            Gio.Settings.new_with_path(_CUSTOM_SCHEMA, path).get_string("name") == hk.name
+    except Exception:
+        return True
 
 
 def command_is_current(hk: "Hotkey") -> bool:
@@ -183,7 +201,7 @@ def command_is_current(hk: "Hotkey") -> bool:
         return True
     try:
         media_keys = Gio.Settings.new(_MEDIA_KEYS_SCHEMA)
-        path = _find_our_path(Gio, media_keys, hk.name)
+        path = _find_our_path(Gio, media_keys, hk)
         if path is None:
             return True
         kb = Gio.Settings.new_with_path(_CUSTOM_SCHEMA, path)
@@ -202,11 +220,11 @@ def register(hk: "Hotkey", binding: str = None) -> bool:
     try:
         media_keys = Gio.Settings.new(_MEDIA_KEYS_SCHEMA)
         existing = list(media_keys.get_strv(_LIST_KEY))
-        path = _find_our_path(Gio, media_keys, hk.name)
+        path = _find_our_path(Gio, media_keys, hk)
         if path is None:
             path = _next_free_path(existing)
+            Gio.Settings.new_with_path(_CUSTOM_SCHEMA, path).set_string("name", hk.name)
         kb = Gio.Settings.new_with_path(_CUSTOM_SCHEMA, path)
-        kb.set_string("name", hk.name)
         kb.set_string("command", command_for(hk))
         kb.set_string("binding", binding)
         # Force gnome-settings-daemon's media-keys plugin to (re)load the binding.
@@ -234,7 +252,7 @@ def unregister(hk: "Hotkey") -> bool:
         return False
     try:
         media_keys = Gio.Settings.new(_MEDIA_KEYS_SCHEMA)
-        path = _find_our_path(Gio, media_keys, hk.name)
+        path = _find_our_path(Gio, media_keys, hk)
         if path is None:
             return True
         existing = list(media_keys.get_strv(_LIST_KEY))

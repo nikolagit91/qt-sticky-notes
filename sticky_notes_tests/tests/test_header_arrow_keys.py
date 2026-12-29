@@ -2,9 +2,9 @@
 NoteHeader.keyPressEvent had no test at all).
 
 Free: 1 px per press, Shift 10 px. Snap to grid on: whole cells from the
-grid-aligned position, Shift 5 cells. The note stays on the screen (the app's
-usual clamp: screen.right() - width). A locked note does not move, nor does a
-non-arrow key.
+grid-aligned position, Shift 5 cells. The note stays on the screen, flush with
+its edge — screen.right() is the last pixel, one short of it (O-144). A locked
+note does not move, nor does a non-arrow key.
 """
 import sys, os, tempfile, atexit, shutil
 _SB = tempfile.mkdtemp(prefix="sn_arrows_")
@@ -63,16 +63,18 @@ check("a non-arrow key does not move the note", key(Qt.Key.Key_A), (213, 157))
 at(scr.left(), scr.top())
 check("← at the left edge stays on screen", key(L), (scr.left(), scr.top()))
 check("↑ at the top edge stays on screen", key(U), (scr.left(), scr.top()))
-rx, by = scr.right() - n.width(), scr.bottom() - n.height()
+rx, by = scr.x() + scr.width() - n.width(), scr.y() + scr.height() - n.height()
 at(rx - 3, by - 3)
 check("Shift+→ near the right edge stops at it", key(R, SHIFT), (rx, by - 3))
 check("Shift+↓ near the bottom edge stops at it", key(D, SHIFT), (rx, by))
+check("→ on a note flush with the right edge doesn't move it back", key(R), (rx, by))
+check("↓ on one flush with the bottom edge neither", key(D), (rx, by))
 
 # ── snap to grid: whole cells from the aligned position ─────────────────────
 app._snap_to_grid = True
 app._grid_size = 20
-at(203, 153)                    # aligned to the NEAREST line: (200, 160)
-check("grid: → goes to the next grid line", key(R), (220, 160))
+at(203, 153)                    # the axis that moves is aligned to the NEAREST line (O-141)
+check("grid: → goes to the next grid line", key(R), (220, 153))
 check("grid: ↓ one cell", key(D), (220, 180))
 check("grid: Shift+← five cells", key(L, SHIFT), (120, 180))
 check("grid: Shift+↑ five cells", key(U, SHIFT), (120, 80))

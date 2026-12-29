@@ -139,6 +139,47 @@ check("GSettings unreadable at start → nothing is switched off",
 start()
 check("…and the shortcuts work on at the next one", hotkey.NEW_NOTE.name in names(), names())
 
+# ── renamed, not deleted (O-147) ─────────────────────────────────────────────
+def cmd(hk): return [STORE["sub"].get((p, "name")) for p in STORE["list"]
+                     if STORE["sub"].get((p, "command")) == hotkey.command_for(hk)]
+NOTE, NOTE_BOX = hotkey.NEW_NOTE, "Global shortcut for new note"
+ours = path_of(NOTE); STORE["sub"][(ours, "name")] = "My note"; start()
+check("renamed in GNOME → not taken for deleted", app._hotkey_enabled and saved()["hotkey_enabled"], saved())
+check("…no second one, and it keeps the user's name", cmd(NOTE) == ["My note"], cmd(NOTE))
+check("…its keys are the ones shown", hotkey.get_state(NOTE) == (True, "<Super><Alt>n"), hotkey.get_state(NOTE))
+STORE["sub"][(ours, "binding")] = NOTE.migrate_from; start()
+check("…also when its old default keys are replaced",
+      cmd(NOTE) == ["My note"] and hotkey.get_state(NOTE) == (True, NOTE.default_binding), (cmd(NOTE), hotkey.get_state(NOTE)))
+dlg = settings(); c = box(dlg, NOTE_BOX)
+check("Settings show it switched on", c.isChecked())
+c.setChecked(False); pump()
+check("switched off in the app → removed", cmd(NOTE) == [], cmd(NOTE))
+c.setChecked(True); pump()
+
+# ours, and one the user made for the same command: only ours is taken away
+own = hotkey._CUSTOM_PATH_BASE + "custom77/"
+STORE["list"].insert(0, own)
+STORE["sub"].update({(own, "name"): "Mine too", (own, "command"): hotkey.command_for(NOTE), (own, "binding"): "<Super>F9"})
+start()
+check("with both, the one with our name is ours", hotkey.get_state(NOTE) == (True, "<Super><Alt>n"), hotkey.get_state(NOTE))
+dlg = settings(); box(dlg, NOTE_BOX).setChecked(False); pump()
+check("switched off → the user's own one stays", cmd(NOTE) == ["Mine too"], cmd(NOTE))
+start(); start()
+check("…also on later starts", cmd(NOTE) == ["Mine too"], cmd(NOTE))
+dlg = settings()
+check("…and Settings show that a shortcut works", box(dlg, NOTE_BOX).isChecked() and "F9" in hint(dlg, box(dlg, NOTE_BOX)))
+# switched off by the version that took a renamed one for deleted
+d = saved(); d["hotkey_enabled"] = False; d["hotkeys_created"] = []; json.dump(d, open(SETTINGS_FILE, "w")); start()
+check("a renamed one the last version gave up on is not deleted by this one", cmd(NOTE) == ["Mine too"], cmd(NOTE))
+STORE["list"].remove(own)
+for k in ("name", "command", "binding"): STORE["sub"].pop((own, k))
+start()
+check("deleted in GNOME, it stays deleted", cmd(NOTE) == [] and not app._hotkey_enabled, cmd(NOTE))
+dlg = settings(); box(dlg, NOTE_BOX).setChecked(True); pump()
+d = saved(); d["hotkey_enabled"] = False; d["hotkeys_created"] = []; json.dump(d, open(SETTINGS_FILE, "w")); start()
+check("one with OUR name left behind while switched off is still removed", cmd(NOTE) == [] and not app._hotkey_enabled, cmd(NOTE))
+dlg = settings(); box(dlg, NOTE_BOX).setChecked(True); pump()
+
 # ── an update: installed before the app remembered anything ──────────────────
 d = saved(); d.pop("hotkeys_created", None); json.dump(d, open(SETTINGS_FILE, "w")); start()
 gnome_delete(hotkey.NEW_NOTE); start()

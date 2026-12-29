@@ -63,7 +63,10 @@ fi
 
 # ── 1) System packages ────────────────────────────────────────────────────────
 info "Installing system packages (will ask for your sudo password)…"
-sudo apt-get update -qq
+sudo -v      # the password first: a wrong one stops here, not as a "broken source" below
+# Fails when ANY source on the computer is broken, also one we don't need; if a
+# package really can't be had, the install below stops.
+sudo apt-get update -qq || info "A package source on this computer doesn't work (see above) — going on without it."
 sudo apt-get install -y \
     python3-pyqt6 python3-pyqt6.qtsvg python3-gi gir1.2-ayatanaappindicator3-0.1 \
     libcanberra-gtk3-module sound-theme-freedesktop fonts-noto-cjk

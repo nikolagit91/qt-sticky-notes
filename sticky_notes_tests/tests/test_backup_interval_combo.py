@@ -83,5 +83,8 @@ check("Disabled + Save → no periodic backup", not app._backup_timer.isActive()
       app._backup_timer.interval())
 check("…and 0 is stored", stored() == 0, stored())
 
-print(f"\n{len(fails)} FAIL" if fails else "\nALL PASS")
-sys.exit(1 if fails else 0)
+print(f"\n{len(fails)} FAIL" if fails else "\nALL PASS", flush=True)
+# Not sys.exit: with no event loop the closed Settings are still alive here, and
+# their wheel filter (_TabScroll) runs while PyQt deletes them, which sometimes
+# crashed that clean-up (review 2026-12 T57). The app deletes them before it quits.
+os._exit(1 if fails else 0)

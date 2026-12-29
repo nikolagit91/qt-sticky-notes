@@ -176,6 +176,12 @@ class StickyNote(NoteDialogsMixin, QWidget):
         self._snap_timer.setSingleShot(True)
         self._snap_timer.timeout.connect(self._apply_snap)
 
+        # While the note is being shown it may not be maximized; this gives that
+        # back (see _forbid_maximize).
+        self._maximize_timer = QTimer(self)
+        self._maximize_timer.setInterval(400)
+        self._maximize_timer.timeout.connect(self._allow_maximize)
+
         self._build_ui()
 
         if data:
@@ -2087,7 +2093,7 @@ class StickyNote(NoteDialogsMixin, QWidget):
         menu.deleteLater()
 
     def _copy_note(self):
-        g = self.geometry()
+        g = self._own_geometry()
         note = self.app_ref.create_new_note(
             content = self.text_edit.saved_html(),
             color      = self._color_light,
@@ -2166,8 +2172,13 @@ class StickyNote(NoteDialogsMixin, QWidget):
                 tr("Archive is full ({} notes).\nRemove something from the Archive first.").format(ARCHIVE_LIMIT))
 
 
+    def _own_geometry(self):
+        """The note's place and size; maximized (Alt+F10), the ones it goes back
+        to, not the screen's (review K-271, O-145)."""
+        return self.normalGeometry() if self.isMaximized() else self.geometry()
+
     def get_data(self) -> dict:
-        g       = self.geometry()
+        g       = self._own_geometry()
         html    = self.text_edit.saved_html()
         plain   = self.text_edit.toPlainText().strip()
         preview = plain[:40] + ("…" if len(plain) > 40 else "")
@@ -2199,7 +2210,12 @@ class StickyNote(NoteDialogsMixin, QWidget):
         stays hidden across restarts. Callers do the save/refresh."""
         self._hidden = hidden
         if hidden:
+            own = self._own_geometry() if self.isMaximized() else None
             self.hide()
+            if own is not None:
+                # Shown again maximized, it has lost its own size (review K-273).
+                self.setWindowState(Qt.WindowState.WindowNoState)
+                self.setGeometry(own)
         else:
             self.app_ref._bring_to_front(self)
 
@@ -2256,12 +2272,32 @@ class StickyNote(NoteDialogsMixin, QWidget):
         use_size  = getattr(app, "_snap_size", False)
         if self.locked or not (use_grid or use_notes or use_size):
             return
+        # GNOME answers a resize of a maximized window by un-maximizing it as it
+        # stands, and the size it had before is lost (review K-271).
+        if self.isMaximized():
+            return
         grid = max(1, getattr(app, "_grid_size", 20))
         g = self.geometry()
         x, y, w, h = g.x(), g.y(), g.width(), g.height()
         nx, ny, nw, nh = x, y, w, h
+        scr = self._work_area()
+        sx, sy, sw, sh = scr.left(), scr.top(), scr.width(), scr.height()
         if use_size:
+            # Not below the minimum: Qt would keep that size anyway, and the edges
+            # below would be reckoned with a smaller one (review K-269).
             nw, nh = snaplib.snap_size(w, h, grid)
+            nw, nh = max(nw, self.minimumWidth()), max(nh, self.minimumHeight())
+            # Nor rounded up past the work area — or, where the position stays as
+            # it is, past its edge (review K-270).
+            moves = use_grid or use_notes
+            nw = min(nw, max(w, sw if moves else sx + sw - x))
+            nh = min(nh, max(h, sh if moves else sy + sh - y))
+            # Stretched from one screen edge to the opposite one: exactly to it.
+            # Rounded, it stopped short, and moving can't close that gap (K-272).
+            if moves and snaplib.spans(x, w, sx, sw):
+                nw = sw
+            if moves and snaplib.spans(y, h, sy, sh):
+                nh = sh
         if use_grid or use_notes:
             others = self._snap_neighbours() if use_notes else []
             nx, ny = snaplib.snap_position(x, y, nw, nh, others, grid, use_grid, use_notes)
@@ -2272,8 +2308,6 @@ class StickyNote(NoteDialogsMixin, QWidget):
             # panel makes availableGeometry().top() a non-grid value, so grid
             # snapping would push the note back down). Then a final clamp keeps
             # the note fully on the work area no matter what.
-            scr = self._work_area()
-            sx, sy, sw, sh = scr.left(), scr.top(), scr.width(), scr.height()
             ex, ey, x_hit, y_hit = snaplib.snap_to_edges(x, y, nw, nh, sx, sy, sw, sh)
             if x_hit:
                 nx = ex
@@ -2364,6 +2398,7 @@ class StickyNote(NoteDialogsMixin, QWidget):
         """
         if spontaneous:
             return
+        self._forbid_maximize()
         self._detach_group()
         self._apply_skip_taskbar()
         self._apply_pin_above()
@@ -2371,18 +2406,39 @@ class StickyNote(NoteDialogsMixin, QWidget):
         QTimer.singleShot(0, self._apply_skip_taskbar)
         QTimer.singleShot(0, self._apply_pin_above)
 
+    def _forbid_maximize(self):
+        """GNOME maximizes a window by itself when it is SHOWN covering about 80 %
+        of the work area or more. A large note lost its size that way each time it
+        was hidden and shown, and at every login (review K-273). So until the
+        window manager has taken it over, it says it can't be maximized."""
+        self._maximize_ticks, self._maximize_seen = 0, False
+        if x11.set_maximizable(int(self.winId()), False):
+            self._maximize_timer.start()
+
+    def _allow_maximize(self):
+        """Alt+F10 works again: one tick after the window manager has put the note
+        on a workspace (at login that can take a while), after 10 s in any case."""
+        if not self.isVisible():
+            self._maximize_timer.stop()      # the next show starts over
+            return
+        self._maximize_ticks += 1
+        if self._maximize_seen or self._maximize_ticks >= 25:
+            self._maximize_timer.stop()
+            x11.set_maximizable(int(self.winId()), True)
+        self._maximize_seen = x11.get_desktop(int(self.winId())) is not None
+
     def stop_timers(self):
         """Stop every timer and animation this note owns.
 
-        Qt would destroy them anyway — all six are parented to the note — but
+        Qt would destroy them anyway — all seven are parented to the note — but
         `deleteLater()` is DEFERRED, and in that gap they keep firing and doing
         pointless work on a note that is on its way out (a snap recalculation,
         a chrome animation on a widget nobody will see again).
 
         Kept here, next to where the timers are created, so the list can't drift
         out of sync with them. It previously lived in app._close_note_widget and
-        covered only two of the six, which read like a complete list and wasn't."""
-        for t in (self._save_timer, self._snap_timer,
+        covered only two of them, which read like a complete list and wasn't."""
+        for t in (self._save_timer, self._snap_timer, self._maximize_timer,
                   self._hide_debounce, self._reveal_dwell):
             if t is not None:
                 t.stop()
