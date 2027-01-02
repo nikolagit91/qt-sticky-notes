@@ -20,7 +20,7 @@ with open(os.path.join(_DATA, "settings.json"), "w") as fh:
     json.dump({"language": "hr"}, fh)
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
-from PyQt6.QtWidgets import QMessageBox, QLabel, QApplication
+from PyQt6.QtWidgets import QMessageBox, QLabel, QApplication, QTabWidget
 QMessageBox.information = staticmethod(lambda *a, **k: None)
 
 fails = []
@@ -30,7 +30,7 @@ def check(name, cond, detail=""):
 
 from sticky_notes.app import StickyNotesApp
 from sticky_notes import shortcuts
-from sticky_notes.i18n import get_language
+from sticky_notes.i18n import get_language, tr
 
 app = StickyNotesApp(sys.argv[:1])
 check("app runs in Croatian", get_language() == "hr", get_language())
@@ -46,6 +46,14 @@ eng_labels = sorted(l for l in labels if l in shown)
 eng_hints  = sorted(h for h in hints if ("↳ " + h) in shown)
 check(f"no English row label among {len(labels)}", not eng_labels, repr(eng_labels[:4]))
 check(f"no English hint among {len(hints)}", not eng_hints, repr(eng_hints[:4]))
+
+# T70 (review 2026-12): the tab titles and the notes above the rows too.
+tabs = dlg.findChild(QTabWidget)
+tab_texts = [tabs.tabText(i).replace("&&", "&") for i in range(tabs.count())]
+titles = [t for t, _ in shortcuts.sections()]
+check("tab titles in Croatian", tab_texts == [tr(t) for t in titles] and tab_texts != titles, repr(tab_texts))
+for title, text in shortcuts.SECTION_NOTES.items():
+    check(f"note on the {title} tab in Croatian", tr(text) in shown and text not in shown, text)
 
 if fails:
     print(f"\n{len(fails)} FAIL"); sys.exit(1)

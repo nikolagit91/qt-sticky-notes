@@ -612,7 +612,7 @@ class NoteDialogsMixin:
         for i, (name, hex_c) in enumerate(colors):
             btn = QPushButton()
             btn.setFixedSize(32, 32)
-            btn.setToolTip(name)
+            btn.setToolTip(tr(name))
             is_current = (hex_c == self.color)
             border = f"2px solid {UI.TEXT}" if is_current else "1px solid rgba(0,0,0,0.15)"
             btn.setStyleSheet(f"""

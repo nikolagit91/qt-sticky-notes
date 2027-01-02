@@ -74,6 +74,20 @@ check("Ctrl+Enter documented", keys_for("Exit code block", secs) == "Ctrl Enter"
 check("sections() takes no arguments any more",
       shortcuts.sections() == shortcuts.sections())
 
+# ── T74: a shortcut rebound in GNOME Settings is the one shown ───────────────
+from sticky_notes import hotkey
+_real = hotkey.get_state
+def new_note_keys(state):
+    hotkey.get_state = lambda hk: state
+    try:
+        return shortcuts.sections()[0][1][0]["keys"]
+    finally:
+        hotkey.get_state = _real
+check("rebound: shows the user's own keys", new_note_keys((True, "<Super><Alt>x")) == ["Super", "Alt", "X"])
+check("not registered: shows the default",
+      new_note_keys((False, None)) == hotkey.accel_to_label(hotkey.NEW_NOTE.default_binding).split("+"))
+check("emptied by the user: a dash, not the default", new_note_keys((True, "")) == ["—"])
+
 # ── section notes ────────────────────────────────────────────────────────────
 notes = shortcuts.SECTION_NOTES
 check("the Code tab warns it needs the setting",

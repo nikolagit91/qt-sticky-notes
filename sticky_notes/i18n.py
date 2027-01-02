@@ -72,8 +72,8 @@ def apply_to_qt(app) -> None:
 
 def translate_yes_no(box) -> None:
     """Label a QMessageBox's standard Yes/No buttons in the app language. Their
-    default labels come from Qt's own translations, which the app doesn't load,
-    so a Croatian question got English "Yes"/"No" buttons (review O-19)."""
+    default labels come from Qt's own translations; where those aren't installed
+    (see apply_to_qt), a Croatian question got English "Yes"/"No" (review O-19)."""
     from PyQt6.QtWidgets import QMessageBox   # lazy: keep this module Qt-free to import
     for which, text in ((QMessageBox.StandardButton.Yes, tr("Yes")),
                         (QMessageBox.StandardButton.No, tr("No"))):
@@ -189,6 +189,24 @@ _TRANSLATIONS = {
         "Move to Trash": "In den Papierkorb verschieben",
         "Custom colour:": "Eigene Farbe:",
 
+        # ---- note colour names, the swatch tooltips (review K-278) ----
+        "Yellow": "Gelb",
+        "Pink": "Rosa",
+        "Blue": "Blau",
+        "Green": "Grün",
+        "Orange": "Orange",
+        "Purple": "Violett",
+        "Peach": "Pfirsich",
+        "Cyan": "Cyan",
+        "Charcoal": "Anthrazit",
+        "Graphite": "Graphit",
+        "Slate": "Schiefer",
+        "Teal": "Petrol",
+        "Forest": "Waldgrün",
+        "Wine": "Weinrot",
+        "Plum": "Pflaume",
+        "Umber": "Umbra",
+
         # ---- list styles (glyph kept) ----
         "●  Disc": "●  Kreis",
         "▪  Square": "▪  Quadrat",
@@ -251,13 +269,13 @@ _TRANSLATIONS = {
         "Active: {} · Archived: {} · Trash: {}": "Aktiv: {} · Archiviert: {} · Papierkorb: {}",
         "Matches: {}": "Treffer: {}",
         "Notes exported: {}\nSaved to:\n{}": "Exportierte Notizen: {}\nGespeichert unter:\n{}",
-        'A file named "{}" already exists. Replace it?': "Eine Datei namens „{}” existiert bereits. Ersetzen?",
+        'A file named "{}" already exists. Replace it?': "Eine Datei namens „{}“ existiert bereits. Ersetzen?",
         "Notes imported: {}": "Importierte Notizen: {}",
         "Could not be imported: {}": "Konnten nicht importiert werden: {}",
         "Restored: {}. Not restored: {} — the active limit ({}) was reached.": "Wiederhergestellt: {}. Nicht wiederhergestellt: {} — das Limit aktiver Notizen ({}) ist erreicht.",
         "Permanently delete all notes in Trash ({})?\nThis cannot be undone.": "Alle Notizen im Papierkorb ({}) endgültig löschen?\nDies kann nicht rückgängig gemacht werden.",
         "Active notes: {}. Notes in the export file: {}.\n\nOnly {} more can be imported. Import those and skip the rest?": "Aktive Notizen: {}. Notizen in der Exportdatei: {}.\n\nEs können nur noch {} importiert werden. Diese importieren und den Rest überspringen?",
-        "Notes in \"{name}\" that could not be opened: {count}. They were kept in the file unchanged, so nothing was lost.": "Notizen in „{name}”, die nicht geöffnet werden konnten: {count}. Sie wurden unverändert in der Datei belassen, es ging nichts verloren.",
+        "Notes in \"{name}\" that could not be opened: {count}. They were kept in the file unchanged, so nothing was lost.": "Notizen in „{name}“, die nicht geöffnet werden konnten: {count}. Sie wurden unverändert in der Datei belassen, es ging nichts verloren.",
         "Delete permanently": "Endgültig löschen",
         "Active": "Aktiv",
         "Archive": "Archiv",
@@ -284,7 +302,7 @@ _TRANSLATIONS = {
         # ---- settings dialog ----
         "Start automatically on login": "Automatisch bei der Anmeldung starten",
         "Could not update the autostart entry in ~/.config/autostart/. Check that the folder can be written.":
-            "Der Autostart-Eintrag in ~/.config/autostart/ konnte nicht aktualisiert werden. Prüfen Sie, ob der Ordner beschreibbar ist.",
+            "Der Autostart-Eintrag in ~/.config/autostart/ konnte nicht aktualisiert werden. Prüfe, ob der Ordner beschreibbar ist.",
         "Creates an autostart entry in ~/.config/autostart/":
             "Erstellt einen Autostart-Eintrag in ~/.config/autostart/",
         "Requires GNOME (gsettings). Bind a shortcut manually instead.":
@@ -293,7 +311,7 @@ _TRANSLATIONS = {
         "Global shortcut for new note from clipboard":
             "Globale Tastenkombination für Notiz aus Zwischenablage",
         "This shortcut has no keys assigned. Set them in GNOME Settings → Keyboard → Custom Shortcuts.":
-            "Dieser Kurzbefehl hat keine Tasten. Lege sie unter GNOME-Einstellungen → Tastatur → Eigene Tastenkombinationen fest.",
+            "Dieser Tastenkombination sind keine Tasten zugewiesen. Lege sie unter GNOME-Einstellungen → Tastatur → Eigene Tastenkombinationen fest.",
         "Press {} anywhere to create a new note. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.":
             "Drücke {} an beliebiger Stelle, um eine neue Notiz zu erstellen. Änderbar unter GNOME-Einstellungen → Tastatur → Eigene Tastenkombinationen.",
         "Press {} anywhere to create a note from the clipboard. Rebind it in GNOME Settings → Keyboard → Custom Shortcuts.":
@@ -316,7 +334,7 @@ _TRANSLATIONS = {
         "Default size for new notes": "Standardgröße für neue Notizen",
         "Width": "Breite",
         "Height": "Höhe",
-        "Background opacity": "Hintergrundtransparenz",
+        "Background opacity": "Hintergrunddeckkraft",
         "Makes the note paper see-through; text stays sharp. Applies to all current and future notes.":
             "Macht das Notizpapier durchscheinend; der Text bleibt scharf. Gilt für alle aktuellen und zukünftigen Notizen.",
         "Auto backup every": "Automatische Sicherung alle",
@@ -338,17 +356,17 @@ _TRANSLATIONS = {
         'Saving failed': 'Speichern fehlgeschlagen',
         'Your latest changes could not be saved. Close Sticky Notes anyway?': 'Deine letzten Änderungen konnten nicht gespeichert werden. Sticky Notes trotzdem schließen?',
         'If you continue, those changes are lost. Free up disk space or check that the folder can be written to, then try again.': 'Wenn du fortfährst, gehen diese Änderungen verloren. Gib Speicherplatz frei oder prüfe, ob in den Ordner geschrieben werden darf, und versuche es dann erneut.',
-        'Your changes could not be saved to "{name}".': 'Deine Änderungen konnten nicht in „{name}” gespeichert werden.',
+        'Your changes could not be saved to "{name}".': "Deine Änderungen konnten nicht in „{name}“ gespeichert werden.",
         'Check that the disk is not full and that the folder can be written to. Sticky Notes keeps trying; until it succeeds, your latest changes exist only in the open notes, so do not quit the app.': 'Prüfe, ob der Datenträger voll ist und ob in den Ordner geschrieben werden darf. Sticky Notes versucht es weiter; bis es klappt, gibt es deine letzten Änderungen nur in den offenen Notizen — beende die App also nicht.',
         'Backup failed': 'Sicherung fehlgeschlagen',
-        'A backup could not be created in the "{name}" folder.': 'Im Ordner „{name}” konnte keine Sicherung erstellt werden.',
+        'A backup could not be created in the "{name}" folder.': "Im Ordner „{name}“ konnte keine Sicherung erstellt werden.",
         'Your notes themselves are saved, but this restore point is missing. Check that the disk is not full and that the folder can be written to.': 'Deine Notizen selbst sind gespeichert, aber dieser Wiederherstellungspunkt fehlt. Prüfe, ob der Datenträger voll ist und ob in den Ordner geschrieben werden darf.',
         '"{name}" could not be read and no valid backup was found.':
-            '„{name}” konnte nicht gelesen werden und es wurde keine gültige Sicherung gefunden.',
+            "„{name}“ konnte nicht gelesen werden und es wurde keine gültige Sicherung gefunden.",
         'The damaged file was kept as "{kept}".':
-            'Die beschädigte Datei wurde als „{kept}” aufbewahrt.',
+            "Die beschädigte Datei wurde als „{kept}“ aufbewahrt.",
         'The damaged file was kept as "{kept}" so no data was overwritten.':
-            'Die beschädigte Datei wurde als „{kept}” aufbewahrt, damit keine Daten überschrieben wurden.',
+            "Die beschädigte Datei wurde als „{kept}“ aufbewahrt, damit keine Daten überschrieben wurden.",
         "EXPORT / IMPORT": "EXPORT / IMPORT",
         "Export to JSON…": "Als JSON exportieren…",
         "Import from JSON…": "Aus JSON importieren…",
@@ -388,11 +406,8 @@ _TRANSLATIONS = {
         "Export all archived notes to a JSON file.": "Exportiert alle archivierten Notizen in eine JSON-Datei.",
         "Export writes a portable JSON file of your ACTIVE notes (to move to "
         "another computer or re-import). Import always brings notes in as active. "
-        "To export archived notes, use “Export All” in the Manager's Archive tab.":
-            "Der Export schreibt eine portable JSON-Datei deiner AKTIVEN Notizen (zum "
-            "Verschieben auf einen anderen Computer oder erneuten Import). Der Import "
-            "fügt Notizen immer als aktiv hinzu. Um archivierte Notizen zu exportieren, "
-            "nutze „Alle exportieren” in der Archiv-Registerkarte der Verwaltung.",
+        "To export archived notes, use \"Export All\" in the Manager's Archive tab.":
+            "Der Export schreibt eine portable JSON-Datei deiner AKTIVEN Notizen (zum Verschieben auf einen anderen Computer oder erneuten Import). Der Import fügt Notizen immer als aktiv hinzu. Um archivierte Notizen zu exportieren, nutze „Alle exportieren“ in der Archiv-Registerkarte der Verwaltung.",
         "Import Complete": "Import abgeschlossen",
         "Import Failed": "Import fehlgeschlagen",
         "Import — Limit Reached": "Import — Limit erreicht",
@@ -441,7 +456,7 @@ _TRANSLATIONS = {
         "Dark from": "Dunkel ab",
         "until": "bis",
         "Auto switches to Dark between these times; the theme changes within a minute of each boundary. The tray's Toggle theme then lasts only until the next boundary.":
-            "Automatisch wechselt zwischen diesen Zeiten auf Dunkel; das Design ändert sich innerhalb einer Minute nach jeder Grenze. „Design wechseln” im Tray gilt dann nur bis zur nächsten Grenze.",
+            "Automatisch wechselt zwischen diesen Zeiten auf Dunkel; das Design ändert sich innerhalb einer Minute nach jeder Grenze. „Design wechseln“ im Tray gilt dann nur bis zur nächsten Grenze.",
         "Sets the look of the app's windows, menus and notes. Switching to Dark gives every note without its own dark colour a dark default; each note keeps separate colours for Light and Dark, so switching back restores the light one. Notes and the main windows recolour instantly; a few helper windows (About, the shortcut list) update the next time you open them — no restart needed.":
             "Legt das Aussehen der Fenster, Menüs und Notizen der App fest. Der Wechsel zu Dunkel gibt jeder Notiz ohne eigene dunkle Farbe eine dunkle Standardfarbe; jede Notiz behält getrennte Farben für Hell und Dunkel, sodass der Rückwechsel die helle wiederherstellt. Notizen und die Hauptfenster ändern sofort ihre Farbe; einige Hilfsfenster (Über, die Liste der Tastenkombinationen) aktualisieren sich beim nächsten Öffnen — kein Neustart nötig.",
 
@@ -455,27 +470,25 @@ _TRANSLATIONS = {
 
         # ---- settings: Backup tab + restore dialogs ----
         "Backups": "Sicherungen",
-        'Backups save copies of ALL your notes (active, archived and trash) in a backups folder on this computer. "Backup Now", the auto-backup interval and the daily auto-backup each add a new restore point; an automatic one is skipped when nothing has changed. The 5 most recent are kept, plus the last one from each of the 5 most recent days. "Restore from Backup…" lets you pick which one to go back to (this overwrites your current notes).': 'Sicherungen speichern Kopien ALLER deiner Notizen (aktiv, archiviert und Papierkorb) in einem backups-Ordner auf diesem Computer. „Jetzt sichern”, das Intervall der automatischen Sicherung und die tägliche automatische Sicherung fügen jeweils einen neuen Wiederherstellungspunkt hinzu; eine automatische Sicherung wird übersprungen, wenn sich nichts geändert hat. Aufbewahrt werden die 5 neuesten sowie die jeweils letzte der 5 jüngsten Tage. „Aus Sicherung wiederherstellen…” lässt dich auswählen, zu welcher du zurückkehren möchtest (dies überschreibt deine aktuellen Notizen).',
+        'Backups save copies of ALL your notes (active, archived and trash) in a backups folder on this computer. "Backup Now", the auto-backup interval and the daily auto-backup each add a new restore point; an automatic one is skipped when nothing has changed. The 5 most recent are kept, plus the last one from each of the 5 most recent days. "Restore from Backup…" lets you pick which one to go back to (this overwrites your current notes).': "Sicherungen speichern Kopien ALLER deiner Notizen (aktiv, archiviert und Papierkorb) in einem backups-Ordner auf diesem Computer. „Jetzt sichern“, das Intervall der automatischen Sicherung und die tägliche automatische Sicherung fügen jeweils einen neuen Wiederherstellungspunkt hinzu; eine automatische Sicherung wird übersprungen, wenn sich nichts geändert hat. Aufbewahrt werden die 5 neuesten sowie die jeweils letzte der 5 jüngsten Tage. „Aus Sicherung wiederherstellen…“ lässt dich auswählen, zu welcher du zurückkehren möchtest (dies überschreibt deine aktuellen Notizen).",
         "Restore from Backup…": "Aus Sicherung wiederherstellen…",
         "Restore your notes from an earlier backup": "Stelle deine Notizen aus einer früheren Sicherung wieder her",
         'The 5 most recent backups, plus the last one from each of the 5 most recent days. Restoring overwrites your current notes and cannot be undone — press "Backup Now" first if you want to keep them.':
-            'Die 5 neuesten Sicherungen sowie die jeweils letzte der 5 jüngsten Tage. Die Wiederherstellung überschreibt deine aktuellen Notizen und kann nicht rückgängig gemacht werden — drücke zuerst „Jetzt sichern”, wenn du sie behalten möchtest.',
+            "Die 5 neuesten Sicherungen sowie die jeweils letzte der 5 jüngsten Tage. Die Wiederherstellung überschreibt deine aktuellen Notizen und kann nicht rückgängig gemacht werden — drücke zuerst „Jetzt sichern“, wenn du sie behalten möchtest.",
         "No backups yet.": "Noch keine Sicherungen.",
         "(latest)": "(neueste)",
         "Restore selected": "Auswahl wiederherstellen",
         "Replace your current notes with the backup from {}?\n\n"
         "This overwrites your current notes and cannot be undone. "
         "Use \"Backup Now\" first if you want to keep them.":
-            "Deine aktuellen Notizen durch die Sicherung vom {} ersetzen?\n\n"
-            "Dies überschreibt deine aktuellen Notizen und kann nicht rückgängig gemacht "
-            "werden. Nutze zuerst „Jetzt sichern”, wenn du sie behalten möchtest.",
+            "Deine aktuellen Notizen durch die Sicherung vom {} ersetzen?\n\nDies überschreibt deine aktuellen Notizen und kann nicht rückgängig gemacht werden. Nutze zuerst „Jetzt sichern“, wenn du sie behalten möchtest.",
         "Restore complete": "Wiederherstellung abgeschlossen",
         "Restore failed": "Wiederherstellung fehlgeschlagen",
         "Your notes were restored from the selected backup.":
             "Deine Notizen wurden aus der ausgewählten Sicherung wiederhergestellt.",
         "That backup could not be restored.": "Diese Sicherung konnte nicht wiederhergestellt werden.",
         "\"{name}\" could not be read and was restored from the backup of {when}.":
-            "„{name}” konnte nicht gelesen werden und wurde aus der Sicherung vom {when} wiederhergestellt.",
+            "„{name}“ konnte nicht gelesen werden und wurde aus der Sicherung vom {when} wiederhergestellt.",
 
         # ---- keyboard shortcuts (tray + cheat-sheet) ----
         "Keyboard shortcuts…": "Tastenkombinationen…",
@@ -518,7 +531,7 @@ _TRANSLATIONS = {
         "These act on the note you are using right now.":
             "Diese wirken sich auf die Notiz aus, die du gerade verwendest.",
         "These only do anything while \"Enable code blocks\" is on (Settings → Note).":
-            "Diese wirken nur, wenn „Codeblöcke aktivieren” eingeschaltet ist (Einstellungen → Notiz).",
+            "Diese wirken nur, wenn „Codeblöcke aktivieren“ eingeschaltet ist (Einstellungen → Notiz).",
 
         # ---- export: PNG ----
         "Image (.png)": "Bild (.png)",
@@ -599,6 +612,24 @@ _TRANSLATIONS = {
         "Move to Trash": "Mover a la papelera",
         "Custom colour:": "Color personalizado:",
 
+        # ---- note colour names, the swatch tooltips (review K-278) ----
+        "Yellow": "Amarillo",
+        "Pink": "Rosa",
+        "Blue": "Azul",
+        "Green": "Verde",
+        "Orange": "Naranja",
+        "Purple": "Morado",
+        "Peach": "Melocotón",
+        "Cyan": "Cian",
+        "Charcoal": "Carbón",
+        "Graphite": "Grafito",
+        "Slate": "Pizarra",
+        "Teal": "Verde azulado",
+        "Forest": "Verde bosque",
+        "Wine": "Vino",
+        "Plum": "Ciruela",
+        "Umber": "Tierra de sombra",
+
         # ---- list styles (glyph kept) ----
         "●  Disc": "●  Círculo",
         "▪  Square": "▪  Cuadrado",
@@ -667,7 +698,7 @@ _TRANSLATIONS = {
         "Restored: {}. Not restored: {} — the active limit ({}) was reached.": "Restauradas: {}. Sin restaurar: {} — se alcanzó el límite de notas activas ({}).",
         "Permanently delete all notes in Trash ({})?\nThis cannot be undone.": "¿Eliminar permanentemente todas las notas de la papelera ({})?\nEsta acción no se puede deshacer.",
         "Active notes: {}. Notes in the export file: {}.\n\nOnly {} more can be imported. Import those and skip the rest?": "Notas activas: {}. Notas en el archivo de exportación: {}.\n\nSolo se pueden importar {} más. ¿Importarlas y omitir el resto?",
-        "Notes in \"{name}\" that could not be opened: {count}. They were kept in the file unchanged, so nothing was lost.": "Notas de \"{name}\" que no se pudieron abrir: {count}. Se conservaron sin cambios en el archivo, así que no se perdió nada.",
+        "Notes in \"{name}\" that could not be opened: {count}. They were kept in the file unchanged, so nothing was lost.": "Notas de «{name}» que no se pudieron abrir: {count}. Se conservaron sin cambios en el archivo, así que no se perdió nada.",
         "Delete permanently": "Eliminar permanentemente",
         "Active": "Activas",
         "Archive": "Archivo",
@@ -694,7 +725,7 @@ _TRANSLATIONS = {
         # ---- settings dialog ----
         "Start automatically on login": "Iniciar automáticamente al iniciar sesión",
         "Could not update the autostart entry in ~/.config/autostart/. Check that the folder can be written.":
-            "No se pudo actualizar la entrada de inicio automático en ~/.config/autostart/. Compruebe que se puede escribir en la carpeta.",
+            "No se pudo actualizar la entrada de inicio automático en ~/.config/autostart/. Comprueba que se puede escribir en la carpeta.",
         "Creates an autostart entry in ~/.config/autostart/":
             "Crea una entrada de inicio automático en ~/.config/autostart/",
         "Requires GNOME (gsettings). Bind a shortcut manually instead.":
@@ -748,17 +779,17 @@ _TRANSLATIONS = {
         'Saving failed': 'Error al guardar',
         'Your latest changes could not be saved. Close Sticky Notes anyway?': 'No se pudieron guardar tus últimos cambios. ¿Cerrar Sticky Notes de todos modos?',
         'If you continue, those changes are lost. Free up disk space or check that the folder can be written to, then try again.': 'Si continúas, esos cambios se perderán. Libera espacio en disco o comprueba que se pueda escribir en la carpeta y vuelve a intentarlo.',
-        'Your changes could not be saved to "{name}".': 'No se pudieron guardar tus cambios en "{name}".',
+        'Your changes could not be saved to "{name}".': "No se pudieron guardar tus cambios en «{name}».",
         'Check that the disk is not full and that the folder can be written to. Sticky Notes keeps trying; until it succeeds, your latest changes exist only in the open notes, so do not quit the app.': 'Comprueba que el disco no esté lleno y que se pueda escribir en la carpeta. Sticky Notes sigue intentándolo; hasta que lo consiga, tus últimos cambios solo existen en las notas abiertas, así que no cierres la aplicación.',
         'Backup failed': 'Error en la copia de seguridad',
         'A backup could not be created in the "{name}" folder.': 'No se pudo crear una copia de seguridad en la carpeta «{name}».',
         'Your notes themselves are saved, but this restore point is missing. Check that the disk is not full and that the folder can be written to.': 'Tus notas sí están guardadas, pero falta este punto de restauración. Comprueba que el disco no esté lleno y que se pueda escribir en la carpeta.',
         '"{name}" could not be read and no valid backup was found.':
-            '"{name}" no se pudo leer y no se encontró ninguna copia de seguridad válida.',
+            "«{name}» no se pudo leer y no se encontró ninguna copia de seguridad válida.",
         'The damaged file was kept as "{kept}".':
-            'El archivo dañado se conservó como "{kept}".',
+            "El archivo dañado se conservó como «{kept}».",
         'The damaged file was kept as "{kept}" so no data was overwritten.':
-            'El archivo dañado se conservó como "{kept}" para no sobrescribir ningún dato.',
+            "El archivo dañado se conservó como «{kept}» para no sobrescribir ningún dato.",
         "EXPORT / IMPORT": "EXPORTAR / IMPORTAR",
         "Export to JSON…": "Exportar a JSON…",
         "Import from JSON…": "Importar desde JSON…",
@@ -798,11 +829,8 @@ _TRANSLATIONS = {
         "Export all archived notes to a JSON file.": "Exporta todas las notas archivadas a un archivo JSON.",
         "Export writes a portable JSON file of your ACTIVE notes (to move to "
         "another computer or re-import). Import always brings notes in as active. "
-        "To export archived notes, use “Export All” in the Manager's Archive tab.":
-            "La exportación escribe un archivo JSON portátil de tus notas ACTIVAS "
-            "(para moverlas a otro ordenador o reimportarlas). La importación siempre "
-            "añade las notas como activas. Para exportar las archivadas, usa “Exportar "
-            "todo” en la pestaña Archivo del Administrador.",
+        "To export archived notes, use \"Export All\" in the Manager's Archive tab.":
+            "La exportación escribe un archivo JSON portátil de tus notas ACTIVAS (para moverlas a otro ordenador o reimportarlas). La importación siempre añade las notas como activas. Para exportar las archivadas, usa «Exportar todo» en la pestaña Archivo del Administrador.",
         "Import Complete": "Importación completada",
         "Import Failed": "Error al importar",
         "Import — Limit Reached": "Importar — límite alcanzado",
@@ -1001,6 +1029,24 @@ _TRANSLATIONS = {
         'Paste as plain text': 'Coller comme texte brut',
         'Move to Trash': 'Déplacer vers la corbeille',
         'Custom colour:': 'Couleur personnalisée :',
+
+        # ---- note colour names, the swatch tooltips (review K-278) ----
+        "Yellow": "Jaune",
+        "Pink": "Rose",
+        "Blue": "Bleu",
+        "Green": "Vert",
+        "Orange": "Orange",
+        "Purple": "Violet",
+        "Peach": "Pêche",
+        "Cyan": "Cyan",
+        "Charcoal": "Anthracite",
+        "Graphite": "Graphite",
+        "Slate": "Ardoise",
+        "Teal": "Bleu canard",
+        "Forest": "Vert forêt",
+        "Wine": "Lie-de-vin",
+        "Plum": "Prune",
+        "Umber": "Terre d'ombre",
         '●  Disc': '●  Disque',
         '▪  Square': '▪  Carré',
         '1.  Decimal': '1.  Chiffres',
@@ -1160,7 +1206,7 @@ _TRANSLATIONS = {
         'Export': 'Exporter',
         'There are no archived notes to export.': "Il n'y a aucune note archivée à exporter.",
         'Export all archived notes to a JSON file.': 'Exporte toutes les notes archivées dans un fichier JSON.',
-        "Export writes a portable JSON file of your ACTIVE notes (to move to another computer or re-import). Import always brings notes in as active. To export archived notes, use “Export All” in the Manager's Archive tab.": "L'export écrit un fichier JSON portable de vos notes ACTIVES (pour les transférer sur un autre ordinateur ou les réimporter). L'import ajoute toujours les notes comme actives. Pour exporter les notes archivées, utilisez « Tout exporter » dans l'onglet Archive du Gestionnaire.",
+        "Export writes a portable JSON file of your ACTIVE notes (to move to another computer or re-import). Import always brings notes in as active. To export archived notes, use \"Export All\" in the Manager's Archive tab.": "L'export écrit un fichier JSON portable de vos notes ACTIVES (pour les transférer sur un autre ordinateur ou les réimporter). L'import ajoute toujours les notes comme actives. Pour exporter les notes archivées, utilisez « Tout exporter » dans l'onglet Archive du Gestionnaire.",
         'Import Complete': 'Import terminé',
         'Import Failed': "Échec de l'import",
         'Import — Limit Reached': 'Import — limite atteinte',
@@ -1301,7 +1347,7 @@ _TRANSLATIONS = {
         "Strikethrough (Ctrl+S)": "Precrtano (Ctrl+S)",
         "Bullet list": "Lista s oznakama",
         "Checklist — Tab to indent, drag a box or Alt+↑/↓ to reorder":
-            "Lista zadataka — Tab za uvlačenje, povuci okvir ili Alt+↑/↓ za presloživanje",
+            "Lista zadataka — Tab za uvlačenje, povucite okvir ili Alt+↑/↓ za presloživanje",
         "Checklist progress (done / total)": "Napredak liste (gotovo / ukupno)",
         "Increase font size": "Povećaj veličinu fonta",
         "Decrease font size": "Smanji veličinu fonta",
@@ -1321,6 +1367,24 @@ _TRANSLATIONS = {
         "Paste as plain text": "Zalijepi kao čisti tekst",
         "Move to Trash": "Premjesti u smeće",
         "Custom colour:": "Prilagođena boja:",
+
+        # ---- note colour names, the swatch tooltips (review K-278) ----
+        "Yellow": "Žuta",
+        "Pink": "Ružičasta",
+        "Blue": "Plava",
+        "Green": "Zelena",
+        "Orange": "Narančasta",
+        "Purple": "Ljubičasta",
+        "Peach": "Breskva",
+        "Cyan": "Cijan",
+        "Charcoal": "Antracit",
+        "Graphite": "Grafit",
+        "Slate": "Škriljevac",
+        "Teal": "Plavozelena",
+        "Forest": "Šumska zelena",
+        "Wine": "Vinska crvena",
+        "Plum": "Šljiva",
+        "Umber": "Umbra",
 
         # ---- list styles (glyph kept) ----
         "●  Disc": "●  Krug",
@@ -1440,7 +1504,7 @@ _TRANSLATIONS = {
             "Skalira cijelo sučelje, tekst i ikone (100%–200%).",
         "Restart Sticky Notes to apply the new scale.":
             "Ponovno pokrenite Sticky Notes za primjenu novog mjerila.",
-        "Restart now": "Ponovo pokreni sada",
+        "Restart now": "Ponovno pokreni sada",
         "Default font size": "Zadana veličina fonta",
         "Choose Font": "Odaberi font",
         "Search fonts…": "Pretraži fontove…",
@@ -1449,7 +1513,7 @@ _TRANSLATIONS = {
         "Default size for new notes": "Zadana veličina novih bilješki",
         "Width": "Širina",
         "Height": "Visina",
-        "Background opacity": "Prozirnost pozadine",
+        "Background opacity": "Neprozirnost pozadine",
         "Makes the note paper see-through; text stays sharp. Applies to all current and future notes.":
             "Čini podlogu bilješke prozirnom; tekst ostaje oštar. Vrijedi za sve trenutne i buduće bilješke.",
         "Auto backup every": "Automatska kopija svakih",
@@ -1465,7 +1529,7 @@ _TRANSLATIONS = {
         "Backup Now": "Napravi kopiju sada",
         "Last backup: {}": "Zadnja kopija: {}",
         "No backup yet": "Još nema kopije",
-        "Restore from Backup": "Vrati iz kopije",
+        "Restore from Backup": "Vrati iz sigurnosne kopije",
         "Notes recovery": "Oporavak bilješki",
         "Some data files could not be read.": "Neke datoteke s podacima nije bilo moguće pročitati.",
         'Saving failed': 'Spremanje nije uspjelo',
@@ -1475,7 +1539,7 @@ _TRANSLATIONS = {
         'Check that the disk is not full and that the folder can be written to. Sticky Notes keeps trying; until it succeeds, your latest changes exist only in the open notes, so do not quit the app.': 'Provjerite da disk nije pun i da se u mapu može pisati. Sticky Notes nastavlja pokušavati; dok ne uspije, vaše zadnje izmjene postoje samo u otvorenim bilješkama, zato ne zatvarajte aplikaciju.',
         'Backup failed': 'Sigurnosna kopija nije uspjela',
         'A backup could not be created in the "{name}" folder.': 'Sigurnosna kopija nije se mogla napraviti u mapi „{name}”.',
-        'Your notes themselves are saved, but this restore point is missing. Check that the disk is not full and that the folder can be written to.': 'Same bilješke su spremljene, ali ova točka vraćanja nedostaje. Provjeri da disk nije pun i da se u mapu može pisati.',
+        'Your notes themselves are saved, but this restore point is missing. Check that the disk is not full and that the folder can be written to.': "Same bilješke su spremljene, ali ova točka vraćanja nedostaje. Provjerite da disk nije pun i da se u mapu može pisati.",
         '"{name}" could not be read and no valid backup was found.':
             "„{name}” nije bilo moguće pročitati i nije nađena valjana sigurnosna kopija.",
         'The damaged file was kept as "{kept}".':
@@ -1504,7 +1568,7 @@ _TRANSLATIONS = {
         "About Sticky Notes": "O programu Sticky Notes",
         "Version {}": "Verzija {}",
         "A lightweight sticky notes application\nfor Ubuntu desktop.\n\nBuilt with Python & PyQt6":
-            "Lagana aplikacija za ljepljive bilješke\nza Ubuntu radnu površinu.\n\nIzrađeno s Python i PyQt6",
+            "Lagana aplikacija za ljepljive bilješke\nza Ubuntu radnu površinu.\n\nIzrađeno u Pythonu uz PyQt6",
         "View on GitHub": "Pogledaj na GitHubu",
         "Made by Nikola Javorina": "Izradio Nikola Javorina",
         "For the sharpest result, keep system scaling at 100% and use this.": "Za najoštriju sliku ostavite sistemsko skaliranje na 100% i koristite ovo.",
@@ -1521,7 +1585,7 @@ _TRANSLATIONS = {
         "Export all archived notes to a JSON file.": "Izvezi sve arhivirane bilješke u JSON datoteku.",
         "Export writes a portable JSON file of your ACTIVE notes (to move to "
         "another computer or re-import). Import always brings notes in as active. "
-        "To export archived notes, use “Export All” in the Manager's Archive tab.":
+        "To export archived notes, use \"Export All\" in the Manager's Archive tab.":
             "Izvoz zapisuje prenosivu JSON datoteku vaših AKTIVNIH bilješki (za prijenos na drugo računalo ili ponovni uvoz). Uvoz uvijek dodaje bilješke kao aktivne. Za izvoz arhiviranih koristite „Izvezi sve” u kartici Arhiva u Upravitelju bilješki.",
         "Import Complete": "Uvoz dovršen",
         "Import Failed": "Uvoz nije uspio",
@@ -1540,7 +1604,7 @@ _TRANSLATIONS = {
         "Dark notes get light icons and text automatically. Turn off to keep the classic dark ink.":
             "Tamne bilješke automatski dobivaju svijetle ikone i tekst. Isključite za klasičnu tamnu tintu.",
         "Auto-hide toolbar and header until you hover the note":
-            "Sakrij alatnu traku i zaglavlje dok ne pređete mišem preko bilješke",
+            "Sakrij alatnu traku i zaglavlje dok ne prijeđete mišem preko bilješke",
         "Note border": "Obrub bilješke",
         "Off": "Isključeno",
         "Always": "Uvijek",
@@ -1551,7 +1615,7 @@ _TRANSLATIONS = {
         "A single click on the header keeps the controls up and lets you nudge the note with the arrow keys; click elsewhere to hide them again. "
         "Double-click a note's header to keep its controls open while you edit it; "
         "double-click again to hand that note back to auto-hide.":
-            "Bilješke u mirovanju prikazuju samo tekst; pređite mišem preko vrha bilješke da vratite kontrole. Jedan klik na zaglavlje drži kontrole otvorenima i omogućuje pomicanje bilješke strelicama; klik drugdje ih ponovno skrije. Dvoklik na zaglavlje bilješke drži njezine kontrole otvorenima dok je uređujete; ponovni dvoklik vraća tu bilješku na automatsko skrivanje.",
+            "Bilješke u mirovanju prikazuju samo tekst; prijeđite mišem preko vrha bilješke da vratite kontrole. Jedan klik na zaglavlje drži kontrole otvorenima i omogućuje pomicanje bilješke strelicama; klik drugdje ih ponovno skrije. Dvoklik na zaglavlje bilješke drži njezine kontrole otvorenima dok je uređujete; ponovni dvoklik vraća tu bilješku na automatsko skrivanje.",
         "Code block": "Blok koda",
         "Inline code": "Inline kod",
         "Enable code blocks": "Omogući blokove koda",
@@ -1714,6 +1778,24 @@ _TRANSLATIONS = {
         'Paste as plain text': 'Вставить как обычный текст',
         'Move to Trash': 'Переместить в корзину',
         'Custom colour:': 'Свой цвет:',
+
+        # ---- note colour names, the swatch tooltips (review K-278) ----
+        "Yellow": "Жёлтый",
+        "Pink": "Розовый",
+        "Blue": "Голубой",
+        "Green": "Зелёный",
+        "Orange": "Оранжевый",
+        "Purple": "Фиолетовый",
+        "Peach": "Персиковый",
+        "Cyan": "Бирюзовый",
+        "Charcoal": "Угольный",
+        "Graphite": "Графитовый",
+        "Slate": "Сланцевый",
+        "Teal": "Сине-зелёный",
+        "Forest": "Лесной зелёный",
+        "Wine": "Винный",
+        "Plum": "Сливовый",
+        "Umber": "Умбра",
         '●  Disc': '●  Круг',
         '▪  Square': '▪  Квадрат',
         '1.  Decimal': '1.  Числа',
@@ -1815,7 +1897,7 @@ _TRANSLATIONS = {
         'Default size for new notes': 'Размер новых заметок по умолчанию',
         'Width': 'Ширина',
         'Height': 'Высота',
-        'Background opacity': 'Прозрачность фона',
+        'Background opacity': "Непрозрачность фона",
         'Makes the note paper see-through; text stays sharp. Applies to all current and future notes.': 'Делает бумагу заметки прозрачной; текст остаётся чётким. Применяется ко всем текущим и будущим заметкам.',
         'Auto backup every': 'Автосохранение копии каждые',
         '15 minutes': '15 минут',
@@ -1873,7 +1955,7 @@ _TRANSLATIONS = {
         'Export': 'Экспорт',
         'There are no archived notes to export.': 'Нет архивных заметок для экспорта.',
         'Export all archived notes to a JSON file.': 'Экспортировать все архивные заметки в файл JSON.',
-        "Export writes a portable JSON file of your ACTIVE notes (to move to another computer or re-import). Import always brings notes in as active. To export archived notes, use “Export All” in the Manager's Archive tab.": 'Экспорт создаёт переносимый файл JSON с вашими АКТИВНЫМИ заметками (для переноса на другой компьютер или повторного импорта). Импорт всегда добавляет заметки как активные. Чтобы экспортировать архивные заметки, используйте «Экспортировать все» на вкладке «Архив» в менеджере.',
+        "Export writes a portable JSON file of your ACTIVE notes (to move to another computer or re-import). Import always brings notes in as active. To export archived notes, use \"Export All\" in the Manager's Archive tab.": 'Экспорт создаёт переносимый файл JSON с вашими АКТИВНЫМИ заметками (для переноса на другой компьютер или повторного импорта). Импорт всегда добавляет заметки как активные. Чтобы экспортировать архивные заметки, используйте «Экспортировать все» на вкладке «Архив» в менеджере.',
         'Import Complete': 'Импорт завершён',
         'Import Failed': 'Импорт не удался',
         'Import — Limit Reached': 'Импорт — достигнут лимит',
@@ -1920,7 +2002,7 @@ _TRANSLATIONS = {
         'Restore failed': 'Восстановление не удалось',
         'Your notes were restored from the selected backup.': 'Ваши заметки восстановлены из выбранной резервной копии.',
         'That backup could not be restored.': 'Эту резервную копию не удалось восстановить.',
-        '"{name}" could not be read and was restored from the backup of {when}.': '«{name}» не удалось прочитать, и она восстановлена из резервной копии от {when}.',
+        '"{name}" could not be read and was restored from the backup of {when}.': "«{name}» не удалось прочитать, и он восстановлен из резервной копии от {when}.",
         'Keyboard shortcuts…': 'Сочетания клавиш…',
         'Keyboard shortcuts': 'Сочетания клавиш',
 
@@ -1951,7 +2033,7 @@ _TRANSLATIONS = {
         "Plain Ctrl+V keeps the source formatting": "Обычное Ctrl+V сохраняет исходное форматирование",
         "Starts a plain line below; plain Enter stays in the block": "Начинает обычную строку ниже; обычный Enter остаётся в блоке",
         'Turn these on or off in Settings.': 'Включите или отключите их в настройках.',
-        'Global': 'Общие',
+        'Global': "Глобальные",
         'Text & lists': 'Текст и списки',
         'Code': 'Код',
         'Windows': 'Окна',
@@ -2027,6 +2109,24 @@ _TRANSLATIONS = {
         'Paste as plain text': '粘贴为纯文本',
         'Move to Trash': '移到回收站',
         'Custom colour:': '自定义颜色：',
+
+        # ---- note colour names, the swatch tooltips (review K-278) ----
+        "Yellow": "黄色",
+        "Pink": "粉色",
+        "Blue": "蓝色",
+        "Green": "绿色",
+        "Orange": "橙色",
+        "Purple": "紫色",
+        "Peach": "蜜桃色",
+        "Cyan": "青色",
+        "Charcoal": "炭黑色",
+        "Graphite": "石墨色",
+        "Slate": "石板灰",
+        "Teal": "蓝绿色",
+        "Forest": "森林绿",
+        "Wine": "酒红色",
+        "Plum": "梅子色",
+        "Umber": "棕褐色",
         '●  Disc': '●  圆点',
         '▪  Square': '▪  方块',
         '1.  Decimal': '1.  数字',
@@ -2083,7 +2183,7 @@ _TRANSLATIONS = {
         "Restored: {}. Not restored: {} — the active limit ({}) was reached.": "已恢复：{}。未恢复：{}——已达到活动上限（{}）。",
         "Permanently delete all notes in Trash ({})?\nThis cannot be undone.": "永久删除回收站中的所有便签（{}）？\n此操作无法撤销。",
         "Active notes: {}. Notes in the export file: {}.\n\nOnly {} more can be imported. Import those and skip the rest?": "活动便签：{}。导出文件中的便签：{}。\n\n最多还能导入 {} 条。是否导入这些并跳过其余部分？",
-        "Notes in \"{name}\" that could not be opened: {count}. They were kept in the file unchanged, so nothing was lost.": "“{name}” 中无法打开的便签：{count}。它们已原样保留在文件中，没有丢失任何内容。",
+        "Notes in \"{name}\" that could not be opened: {count}. They were kept in the file unchanged, so nothing was lost.": "“{name}”中无法打开的便签：{count}。它们已原样保留在文件中，没有丢失任何内容。",
         'Delete permanently': '永久删除',
         'Active': '活动',
         'Archive': '归档',
@@ -2154,9 +2254,9 @@ _TRANSLATIONS = {
         'Backup failed': '备份失败',
         'A backup could not be created in the "{name}" folder.': '无法在“{name}”文件夹中创建备份。',
         'Your notes themselves are saved, but this restore point is missing. Check that the disk is not full and that the folder can be written to.': '便签本身已保存，但缺少这个还原点。请检查磁盘是否已满，以及该文件夹是否可写入。',
-        '"{name}" could not be read and no valid backup was found.': '“{name}” 无法读取，且未找到有效备份。',
-        'The damaged file was kept as "{kept}".': '损坏的文件已保留为 “{kept}”。',
-        'The damaged file was kept as "{kept}" so no data was overwritten.': '损坏的文件已保留为 “{kept}”，因此没有数据被覆盖。',
+        '"{name}" could not be read and no valid backup was found.': "“{name}”无法读取，且未找到有效备份。",
+        'The damaged file was kept as "{kept}".': "损坏的文件已保留为“{kept}”。",
+        'The damaged file was kept as "{kept}" so no data was overwritten.': "损坏的文件已保留为“{kept}”，因此没有数据被覆盖。",
         'EXPORT / IMPORT': '导出 / 导入',
         'Export to JSON…': '导出为 JSON…',
         'Import from JSON…': '从 JSON 导入…',
@@ -2186,7 +2286,7 @@ _TRANSLATIONS = {
         'Export': '导出',
         'There are no archived notes to export.': '没有可导出的归档便签。',
         'Export all archived notes to a JSON file.': '将所有归档便签导出为 JSON 文件。',
-        "Export writes a portable JSON file of your ACTIVE notes (to move to another computer or re-import). Import always brings notes in as active. To export archived notes, use “Export All” in the Manager's Archive tab.": '导出会为你的活动便签生成一个可移植的 JSON 文件（用于转移到其他电脑或重新导入）。导入时始终会将便签作为活动便签导入。要导出归档便签，请使用管理器归档标签页中的“导出全部”。',
+        "Export writes a portable JSON file of your ACTIVE notes (to move to another computer or re-import). Import always brings notes in as active. To export archived notes, use \"Export All\" in the Manager's Archive tab.": '导出会为你的活动便签生成一个可移植的 JSON 文件（用于转移到其他电脑或重新导入）。导入时始终会将便签作为活动便签导入。要导出归档便签，请使用管理器归档标签页中的“导出全部”。',
         'Import Complete': '导入完成',
         'Import Failed': '导入失败',
         'Import — Limit Reached': '导入 — 已达上限',
@@ -2233,7 +2333,7 @@ _TRANSLATIONS = {
         'Restore failed': '恢复失败',
         'Your notes were restored from the selected backup.': '你的便签已从所选备份中恢复。',
         'That backup could not be restored.': '无法恢复该备份。',
-        '"{name}" could not be read and was restored from the backup of {when}.': '“{name}” 无法读取，已从 {when} 的备份中恢复。',
+        '"{name}" could not be read and was restored from the backup of {when}.': "“{name}”无法读取，已从 {when} 的备份中恢复。",
         'Keyboard shortcuts…': '键盘快捷键…',
         'Keyboard shortcuts': '键盘快捷键',
 
@@ -2347,6 +2447,24 @@ _TRANSLATIONS = {
         "Paste as plain text": "Colar como texto simples",
         "Move to Trash": "Mover para a lixeira",
         "Custom colour:": "Cor personalizada:",
+
+        # ---- note colour names, the swatch tooltips (review K-278) ----
+        "Yellow": "Amarelo",
+        "Pink": "Rosa",
+        "Blue": "Azul",
+        "Green": "Verde",
+        "Orange": "Laranja",
+        "Purple": "Roxo",
+        "Peach": "Pêssego",
+        "Cyan": "Ciano",
+        "Charcoal": "Carvão",
+        "Graphite": "Grafite",
+        "Slate": "Ardósia",
+        "Teal": "Azul-petróleo",
+        "Forest": "Verde-floresta",
+        "Wine": "Vinho",
+        "Plum": "Ameixa",
+        "Umber": "Terra de sombra",
 
         # ---- list styles (glyph kept) ----
         "●  Disc": "●  Círculo",
@@ -2503,7 +2621,7 @@ _TRANSLATIONS = {
         'A backup could not be created in the "{name}" folder.': 'Não foi possível criar uma cópia de segurança na pasta "{name}".',
         'Your notes themselves are saved, but this restore point is missing. Check that the disk is not full and that the folder can be written to.': 'Suas notas em si estão salvas, mas este ponto de restauração está faltando. Verifique se o disco não está cheio e se é possível gravar na pasta.',
         '"{name}" could not be read and no valid backup was found.':
-            '"{name}" não pôde ser lida e nenhuma cópia de segurança válida foi encontrada.',
+            "\"{name}\" não pôde ser lido e nenhuma cópia de segurança válida foi encontrada.",
         'The damaged file was kept as "{kept}".': 'O arquivo danificado foi mantido como "{kept}".',
         'The damaged file was kept as "{kept}" so no data was overwritten.':
             'O arquivo danificado foi mantido como "{kept}" para que nenhum dado fosse sobrescrito.',
@@ -2541,13 +2659,13 @@ _TRANSLATIONS = {
         "Maximum of {} active notes reached.\nArchive or move some notes to Trash before creating new ones.":
             "Máximo de {} notas ativas atingido.\nArquive ou mova algumas notas para a lixeira antes de criar novas.",
         "Export Complete": "Exportação concluída",
-        "Export All": "Exportar tudo",
+        "Export All": "Exportar todas",
         "Export": "Exportar",
         "There are no archived notes to export.": "Não há notas arquivadas para exportar.",
         "Export all archived notes to a JSON file.":
             "Exporta todas as notas arquivadas para um arquivo JSON.",
-        "Export writes a portable JSON file of your ACTIVE notes (to move to another computer or re-import). Import always brings notes in as active. To export archived notes, use “Export All” in the Manager's Archive tab.":
-            "A exportação grava um arquivo JSON portátil das suas notas ATIVAS (para mover para outro computador ou reimportar). A importação sempre traz as notas como ativas. Para exportar notas arquivadas, use “Exportar tudo” na aba Arquivo do Gerenciador.",
+        "Export writes a portable JSON file of your ACTIVE notes (to move to another computer or re-import). Import always brings notes in as active. To export archived notes, use \"Export All\" in the Manager's Archive tab.":
+            "A exportação grava um arquivo JSON portátil das suas notas ATIVAS (para mover para outro computador ou reimportar). A importação sempre traz as notas como ativas. Para exportar notas arquivadas, use \"Exportar todas\" na aba Arquivo do Gerenciador.",
         "Import Complete": "Importação concluída",
         "Import Failed": "Falha na importação",
         "Import — Limit Reached": "Importação — limite atingido",
@@ -2567,7 +2685,7 @@ _TRANSLATIONS = {
         "Auto-hide toolbar and header until you hover the note":
             "Ocultar automaticamente a barra de ferramentas e o cabeçalho até passar o mouse sobre a nota",
         "Note border": "Borda da nota",
-        "Off": "Desativado",
+        "Off": "Desativada",
         "Always": "Sempre",
         "Auto (light notes only)": "Automático (apenas notas claras)",
         "Auto shows a border only on light notes, where it helps them stand out from a light background.":
@@ -2619,7 +2737,7 @@ _TRANSLATIONS = {
             "Suas notas foram restauradas a partir da cópia de segurança selecionada.",
         "That backup could not be restored.": "Não foi possível restaurar essa cópia de segurança.",
         '"{name}" could not be read and was restored from the backup of {when}.':
-            '"{name}" não pôde ser lida e foi restaurada a partir da cópia de segurança de {when}.',
+            "\"{name}\" não pôde ser lido e foi restaurado a partir da cópia de segurança de {when}.",
 
         # ---- keyboard shortcuts (tray + cheat-sheet) ----
         "Keyboard shortcuts…": "Atalhos de teclado…",
@@ -2743,6 +2861,24 @@ _TRANSLATIONS = {
         "Move to Trash": "Sposta nel cestino",
         "Custom colour:": "Colore personalizzato:",
 
+        # ---- note colour names, the swatch tooltips (review K-278) ----
+        "Yellow": "Giallo",
+        "Pink": "Rosa",
+        "Blue": "Azzurro",
+        "Green": "Verde",
+        "Orange": "Arancione",
+        "Purple": "Viola",
+        "Peach": "Pesca",
+        "Cyan": "Ciano",
+        "Charcoal": "Antracite",
+        "Graphite": "Grafite",
+        "Slate": "Ardesia",
+        "Teal": "Ottanio",
+        "Forest": "Verde foresta",
+        "Wine": "Vinaccia",
+        "Plum": "Prugna",
+        "Umber": "Terra d'ombra",
+
         # ---- list styles (glyph kept) ----
         "●  Disc": "●  Cerchio",
         "▪  Square": "▪  Quadrato",
@@ -2811,7 +2947,7 @@ _TRANSLATIONS = {
         "Restored: {}. Not restored: {} — the active limit ({}) was reached.": "Ripristinate: {}. Non ripristinate: {} — è stato raggiunto il limite di note attive ({}).",
         "Permanently delete all notes in Trash ({})?\nThis cannot be undone.": "Eliminare definitivamente tutte le note nel cestino ({})?\nL'operazione non può essere annullata.",
         "Active notes: {}. Notes in the export file: {}.\n\nOnly {} more can be imported. Import those and skip the rest?": "Note attive: {}. Note nel file di esportazione: {}.\n\nSe ne possono importare ancora solo {}. Importarle e saltare le altre?",
-        "Notes in \"{name}\" that could not be opened: {count}. They were kept in the file unchanged, so nothing was lost.": "Note in \"{name}\" che non è stato possibile aprire: {count}. Sono state conservate invariate nel file, quindi non è andato perso nulla.",
+        "Notes in \"{name}\" that could not be opened: {count}. They were kept in the file unchanged, so nothing was lost.": "Note in «{name}» che non è stato possibile aprire: {count}. Sono state conservate invariate nel file, quindi non è andato perso nulla.",
         "Delete permanently": "Elimina definitivamente",
         "Active": "Attive",
         "Archive": "Archivio",
@@ -2892,17 +3028,17 @@ _TRANSLATIONS = {
         'Saving failed': 'Salvataggio non riuscito',
         'Your latest changes could not be saved. Close Sticky Notes anyway?': 'Non è stato possibile salvare le ultime modifiche. Chiudere comunque Sticky Notes?',
         'If you continue, those changes are lost. Free up disk space or check that the folder can be written to, then try again.': 'Se continui, queste modifiche andranno perse. Libera spazio su disco o verifica che nella cartella si possa scrivere, poi riprova.',
-        'Your changes could not be saved to "{name}".': 'Non è stato possibile salvare le modifiche in "{name}".',
+        'Your changes could not be saved to "{name}".': "Non è stato possibile salvare le modifiche in «{name}».",
         'Check that the disk is not full and that the folder can be written to. Sticky Notes keeps trying; until it succeeds, your latest changes exist only in the open notes, so do not quit the app.': "Verifica che il disco non sia pieno e che nella cartella si possa scrivere. Sticky Notes continua a riprovare; finché non ci riesce, le ultime modifiche esistono solo nelle note aperte, quindi non chiudere l'app.",
         'Backup failed': 'Copia di sicurezza non riuscita',
         'A backup could not be created in the "{name}" folder.': 'Impossibile creare una copia di sicurezza nella cartella «{name}».',
         'Your notes themselves are saved, but this restore point is missing. Check that the disk is not full and that the folder can be written to.': 'Le note in sé sono salvate, ma manca questo punto di ripristino. Controlla che il disco non sia pieno e che nella cartella si possa scrivere.',
         '"{name}" could not be read and no valid backup was found.':
-            '"{name}" non è stato possibile leggerla e non è stata trovata alcuna copia di sicurezza valida.',
+            "«{name}» non è stato possibile leggerlo e non è stata trovata alcuna copia di sicurezza valida.",
         'The damaged file was kept as "{kept}".':
-            'Il file danneggiato è stato conservato come "{kept}".',
+            "Il file danneggiato è stato conservato come «{kept}».",
         'The damaged file was kept as "{kept}" so no data was overwritten.':
-            'Il file danneggiato è stato conservato come "{kept}" così nessun dato è stato sovrascritto.',
+            "Il file danneggiato è stato conservato come «{kept}» così nessun dato è stato sovrascritto.",
         "EXPORT / IMPORT": "ESPORTA / IMPORTA",
         "Export to JSON…": "Esporta in JSON…",
         "Import from JSON…": "Importa da JSON…",
@@ -2942,7 +3078,7 @@ _TRANSLATIONS = {
         "Export all archived notes to a JSON file.": "Esporta tutte le note archiviate in un file JSON.",
         "Export writes a portable JSON file of your ACTIVE notes (to move to "
         "another computer or re-import). Import always brings notes in as active. "
-        "To export archived notes, use “Export All” in the Manager's Archive tab.":
+        "To export archived notes, use \"Export All\" in the Manager's Archive tab.":
             "L'esportazione crea un file JSON portatile delle tue note ATTIVE (per "
             "spostarle su un altro computer o reimportarle). L'importazione aggiunge "
             "sempre le note come attive. Per esportare le note archiviate, usa «Esporta "
@@ -3029,8 +3165,7 @@ _TRANSLATIONS = {
             "Le tue note sono state ripristinate dalla copia di sicurezza selezionata.",
         "That backup could not be restored.": "Non è stato possibile ripristinare quella copia di sicurezza.",
         "\"{name}\" could not be read and was restored from the backup of {when}.":
-            "«{name}» non è stato possibile leggerla ed è stata ripristinata dalla copia "
-            "di sicurezza del {when}.",
+            "«{name}» non è stato possibile leggerlo ed è stato ripristinato dalla copia di sicurezza del {when}.",
 
         # ---- keyboard shortcuts (tray + cheat-sheet) ----
         "Keyboard shortcuts…": "Scorciatoie da tastiera…",
@@ -3153,6 +3288,24 @@ _TRANSLATIONS = {
         "Paste as plain text": "Wklej jako zwykły tekst",
         "Move to Trash": "Przenieś do kosza",
         "Custom colour:": "Własny kolor:",
+
+        # ---- note colour names, the swatch tooltips (review K-278) ----
+        "Yellow": "Żółty",
+        "Pink": "Różowy",
+        "Blue": "Niebieski",
+        "Green": "Zielony",
+        "Orange": "Pomarańczowy",
+        "Purple": "Fioletowy",
+        "Peach": "Brzoskwiniowy",
+        "Cyan": "Cyjan",
+        "Charcoal": "Antracytowy",
+        "Graphite": "Grafitowy",
+        "Slate": "Łupkowy",
+        "Teal": "Morski",
+        "Forest": "Leśna zieleń",
+        "Wine": "Bordowy",
+        "Plum": "Śliwkowy",
+        "Umber": "Umbra",
 
         # ---- list styles (glyph kept) ----
         "●  Disc": "●  Kółko",
@@ -3281,7 +3434,7 @@ _TRANSLATIONS = {
         "Default size for new notes": "Domyślny rozmiar nowych notatek",
         "Width": "Szerokość",
         "Height": "Wysokość",
-        "Background opacity": "Przezroczystość tła",
+        "Background opacity": "Krycie tła",
         "Makes the note paper see-through; text stays sharp. Applies to all current and future notes.":
             "Sprawia, że kartka notatki jest przezroczysta; tekst pozostaje ostry. Dotyczy wszystkich obecnych i przyszłych notatek.",
         "Auto backup every": "Automatyczna kopia co",
@@ -3303,17 +3456,17 @@ _TRANSLATIONS = {
         'Saving failed': 'Zapisywanie nie powiodło się',
         'Your latest changes could not be saved. Close Sticky Notes anyway?': 'Nie udało się zapisać ostatnich zmian. Mimo to zamknąć Sticky Notes?',
         'If you continue, those changes are lost. Free up disk space or check that the folder can be written to, then try again.': 'Jeśli będziesz kontynuować, te zmiany zostaną utracone. Zwolnij miejsce na dysku lub sprawdź, czy do folderu można zapisywać, i spróbuj ponownie.',
-        'Your changes could not be saved to "{name}".': 'Nie udało się zapisać zmian w "{name}".',
+        'Your changes could not be saved to "{name}".': "Nie udało się zapisać zmian w „{name}”.",
         'Check that the disk is not full and that the folder can be written to. Sticky Notes keeps trying; until it succeeds, your latest changes exist only in the open notes, so do not quit the app.': 'Sprawdź, czy dysk nie jest pełny i czy do folderu można zapisywać. Sticky Notes próbuje dalej; dopóki się nie uda, ostatnie zmiany istnieją tylko w otwartych notatkach, więc nie zamykaj aplikacji.',
         'Backup failed': 'Kopia zapasowa nie powiodła się',
         'A backup could not be created in the "{name}" folder.': 'Nie udało się utworzyć kopii zapasowej w folderze „{name}”.',
         'Your notes themselves are saved, but this restore point is missing. Check that the disk is not full and that the folder can be written to.': 'Same notatki są zapisane, ale brakuje tego punktu przywracania. Sprawdź, czy dysk nie jest pełny i czy do folderu można zapisywać.',
         '"{name}" could not be read and no valid backup was found.':
-            '"{name}" nie udało się odczytać i nie znaleziono prawidłowej kopii zapasowej.',
+            "„{name}” nie udało się odczytać i nie znaleziono prawidłowej kopii zapasowej.",
         'The damaged file was kept as "{kept}".':
-            'Uszkodzony plik zachowano jako "{kept}".',
+            "Uszkodzony plik zachowano jako „{kept}”.",
         'The damaged file was kept as "{kept}" so no data was overwritten.':
-            'Uszkodzony plik zachowano jako "{kept}", więc żadne dane nie zostały nadpisane.',
+            "Uszkodzony plik zachowano jako „{kept}”, więc żadne dane nie zostały nadpisane.",
         "EXPORT / IMPORT": "EKSPORT / IMPORT",
         "Export to JSON…": "Eksportuj do JSON…",
         "Import from JSON…": "Importuj z JSON…",
@@ -3353,7 +3506,7 @@ _TRANSLATIONS = {
         "Export all archived notes to a JSON file.": "Eksportuj wszystkie zarchiwizowane notatki do pliku JSON.",
         "Export writes a portable JSON file of your ACTIVE notes (to move to "
         "another computer or re-import). Import always brings notes in as active. "
-        "To export archived notes, use “Export All” in the Manager's Archive tab.":
+        "To export archived notes, use \"Export All\" in the Manager's Archive tab.":
             "Eksport zapisuje przenośny plik JSON z AKTYWNYMI notatkami (do "
             "przeniesienia na inny komputer lub ponownego importu). Import zawsze dodaje "
             "notatki jako aktywne. Aby wyeksportować zarchiwizowane notatki, użyj „Eksportuj "
@@ -3445,7 +3598,7 @@ _TRANSLATIONS = {
             "Notatki zostały przywrócone z wybranej kopii zapasowej.",
         "That backup could not be restored.": "Nie udało się przywrócić tej kopii zapasowej.",
         "\"{name}\" could not be read and was restored from the backup of {when}.":
-            "„{name}” nie udało się odczytać i przywrócono ją z kopii zapasowej z {when}.",
+            "„{name}” nie udało się odczytać i przywrócono go z kopii zapasowej z {when}.",
 
         # ---- keyboard shortcuts (tray + cheat-sheet) ----
         "Keyboard shortcuts…": "Skróty klawiszowe…",
@@ -3498,7 +3651,7 @@ _TRANSLATIONS = {
     "ja": {
         # ---- link to a missing file/folder ----
         "File not found": "ファイルが見つかりません",
-        "This file or folder no longer exists:": "このファイルまたはフォルダーはもう存在しません:",
+        "This file or folder no longer exists:": "このファイルまたはフォルダーはもう存在しません：",
 
         # ---- generic actions / buttons ----
         "OK": "OK",
@@ -3568,7 +3721,25 @@ _TRANSLATIONS = {
         "Rename": "名前を変更",          # Manager row menu (sits next to "Export")
         "Paste as plain text": "プレーンテキストとして貼り付け",
         "Move to Trash": "ゴミ箱に移動",
-        "Custom colour:": "カスタムカラー:",
+        "Custom colour:": "カスタムカラー：",
+
+        # ---- note colour names, the swatch tooltips (review K-278) ----
+        "Yellow": "黄色",
+        "Pink": "ピンク",
+        "Blue": "青",
+        "Green": "緑",
+        "Orange": "オレンジ",
+        "Purple": "紫",
+        "Peach": "ピーチ",
+        "Cyan": "シアン",
+        "Charcoal": "チャコール",
+        "Graphite": "グラファイト",
+        "Slate": "スレート",
+        "Teal": "ティール",
+        "Forest": "フォレストグリーン",
+        "Wine": "ワインレッド",
+        "Plum": "プラム",
+        "Umber": "焦げ茶",
 
         # ---- list styles (glyph kept) ----
         "●  Disc": "●  黒丸",
@@ -3580,7 +3751,7 @@ _TRANSLATIONS = {
 
         # ---- rename dialog ----
         "Rename note": "メモの名前を変更",
-        "Note name:": "メモ名:",
+        "Note name:": "メモ名：",
         "Leave empty to use the automatic name (first line of the note).":
             "空欄のままにすると自動的に名前が付きます（メモの最初の行）。",
         "Untitled": "無題",
@@ -3588,11 +3759,11 @@ _TRANSLATIONS = {
         # ---- reminder dialog ----
         "Reminder": "リマインダー",
         "Set reminder…": "リマインダーを設定…",
-        "Reminder: ": "リマインダー: ",
-        "Reminder: {} — change…": "リマインダー: {} — 変更…",
-        "Current: ": "現在: ",
-        "Quick options:": "クイックオプション:",
-        "Or a specific date and time:": "または特定の日付と時刻:",
+        "Reminder: ": "リマインダー：",
+        "Reminder: {} — change…": "リマインダー：{} — 変更…",
+        "Current: ": "現在：",
+        "Quick options:": "クイックオプション：",
+        "Or a specific date and time:": "または特定の日付と時刻：",
         "Date": "日付",
         "Time": "時刻",
         "In 10 min": "10分後",
@@ -3711,7 +3882,7 @@ _TRANSLATIONS = {
         "24 hours": "24時間",
         "Disabled": "無効",  # backup interval off (K-116)
         "Backup Now": "今すぐバックアップ",
-        "Last backup: {}": "前回のバックアップ: {}",
+        "Last backup: {}": "前回のバックアップ：{}",
         "No backup yet": "まだバックアップがありません",
         "Restore from Backup": "バックアップから復元",
         "Notes recovery": "メモの復旧",
@@ -3754,7 +3925,7 @@ _TRANSLATIONS = {
         "A lightweight sticky notes application\nfor Ubuntu desktop.\n\nBuilt with Python & PyQt6":
             "Ubuntuデスクトップ向けの\n軽量な付箋アプリです。\n\nPythonとPyQt6で作成",
         "View on GitHub": "GitHub で見る",
-        "Made by Nikola Javorina": "制作: Nikola Javorina",
+        "Made by Nikola Javorina": "制作：Nikola Javorina",
         "For the sharpest result, keep system scaling at 100% and use this.": "最も鮮明にするには、システムのスケーリングを 100% のままにして、これを使用してください。",
         "Buy me a coffee": "コーヒーをおごる",
 
@@ -3769,7 +3940,7 @@ _TRANSLATIONS = {
         "Export all archived notes to a JSON file.": "アーカイブ済みのメモをすべてJSONファイルに書き出します。",
         "Export writes a portable JSON file of your ACTIVE notes (to move to "
         "another computer or re-import). Import always brings notes in as active. "
-        "To export archived notes, use “Export All” in the Manager's Archive tab.":
+        "To export archived notes, use \"Export All\" in the Manager's Archive tab.":
             "書き出しはアクティブなメモの持ち運び可能なJSONファイルを作成します"
             "（他のコンピューターへの移動や再読み込み用）。読み込みでは常に"
             "メモがアクティブとして追加されます。アーカイブ済みのメモを書き出す"
@@ -3778,7 +3949,7 @@ _TRANSLATIONS = {
         "Import Complete": "読み込み完了",
         "Import Failed": "読み込みに失敗しました",
         "Import — Limit Reached": "読み込み — 上限に達しました",
-        "Could not read export file:\n{}": "書き出しファイルを読み込めませんでした:\n{}",
+        "Could not read export file:\n{}": "書き出しファイルを読み込めませんでした：\n{}",
         "You already have {} active notes — the maximum.\nMove some notes to Trash before importing.":
             "すでにアクティブなメモが {} 件あります — これが上限です。\n読み込む前にいくつかをゴミ箱に移動してください。",
 
@@ -3902,7 +4073,7 @@ _TRANSLATIONS = {
         # ---- cheat-sheet tabs + section notes (translated via tr(title), so the
         # AST scan in test_i18n_hr_complete can't see them — that test checks the
         # shortcuts catalog explicitly instead) ----
-        "Global": "全般",
+        "Global": "グローバル",
         "Text & lists": "テキストとリスト",
         "Code": "コード",
         "Windows": "ウィンドウ",

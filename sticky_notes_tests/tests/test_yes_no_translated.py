@@ -68,6 +68,21 @@ dlg.findChild(QListWidget).setCurrentRow(0)
 next(b for b in dlg.findChildren(QPushButton) if b.text() == tr("Restore selected")).click()
 last("Restore from Backup")
 
+# 4. export onto a file that exists once the extension is added (T71)
+from sticky_notes.note_dialogs import export_path
+open(os.path.join(_SB, "taken.txt"), "w").close()
+count = len(seen); export_path(None, os.path.join(_SB, "taken"), "txt")
+check("Replace it? was asked", len(seen) == count + 1)
+last("Export over an existing file")
+
+# 5. quit while the notes can't be written (T71)
+from sticky_notes.config import DATA_FILE
+app._failed_writes.add(DATA_FILE)
+count = len(seen); app._confirm_close_unsaved()
+check("Close anyway? was asked", len(seen) == count + 1)
+last("Close with unsaved changes")
+app._failed_writes.clear()
+
 if fails:
     print(f"\n{len(fails)} FAIL"); sys.exit(1)
 print("\nALL PASS"); sys.exit(0)

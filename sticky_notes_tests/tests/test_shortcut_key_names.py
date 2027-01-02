@@ -27,7 +27,8 @@ def check(name, cond, detail=""):
     if not cond: fails.append(name)
 
 from sticky_notes.app import StickyNotesApp
-from sticky_notes.i18n import set_language, LANGUAGES, _TRANSLATIONS
+from sticky_notes.i18n import set_language, LANGUAGES, _TRANSLATIONS, tr
+from sticky_notes import hotkey
 
 # Every name any translation uses for each key (a word glued to "+" or
 # standing for the key in "plain Enter").
@@ -35,6 +36,11 @@ NAMES = {"Ctrl": ("Ctrl", "Strg"), "Shift": ("Shift", "Umschalt", "Maj", "Mayús
          "Enter": ("Enter", "Entrée", "Invio", "Intro", "Eingabe")}
 
 app = StickyNotesApp(sys.argv[:1])
+# Settings with the three global shortcuts on, without touching GNOME.
+app._ensure_global_hotkey = lambda *a, **k: None
+hotkey.get_state = lambda hk: (True, hk.default_binding)
+hotkey.is_supported = lambda: True
+app._hotkey_enabled = app._hotkey_clip_enabled = app._hotkey_search_enabled = True
 for code, _ in LANGUAGES:
     set_language(code)            # tr() is called at build time, so this is enough
     app.show_shortcuts()
@@ -46,6 +52,15 @@ for code, _ in LANGUAGES:
         on_cap = {n for n in names if n in caps}
         check(f"[{code}] {key}: texts say {sorted(used) or '—'}, keycap says {sorted(on_cap)}",
               not used or used == on_cap)
+    dlg.close(); QApplication.processEvents()
+    # O-159: the hints in Settings named Shift in English while F1 said
+    # "Umschalt" / "Maj".
+    app.show_settings(); QApplication.processEvents()
+    dlg = [w for w in app._open_windows if w.isVisible()][-1]
+    hints = " ".join(l.text() for l in dlg.findChildren(QLabel) if "Super+" in l.text())
+    want = ["Super+Alt+N", f"Super+{tr('Shift')}+N", f"Super+{tr('Shift')}+F"]
+    check(f"[{code}] Settings name the keys as F1 does: {want}", all(k in hints for k in want),
+          repr([w for w in hints.split() if w.startswith("Super+")]))
     dlg.close(); QApplication.processEvents()
 
 if fails:

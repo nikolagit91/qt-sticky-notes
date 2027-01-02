@@ -1374,7 +1374,7 @@ X-GNOME-Autostart-enabled=true
                     tr("Requires GNOME (gsettings). Bind a shortcut manually instead."))
                 return
             _, b = _hotkey.get_state(_hotkey.NEW_NOTE)
-            label = _hotkey.accel_to_label(b or self._hotkey_binding)
+            label = self._accel_text(b or self._hotkey_binding)
             if _hotkey_no_keys(_hotkey.NEW_NOTE):
                 hotkey_hint.setText(_NO_KEYS)
             elif self._hotkey_enabled:
@@ -1415,7 +1415,7 @@ X-GNOME-Autostart-enabled=true
                     tr("Requires GNOME (gsettings). Bind a shortcut manually instead."))
                 return
             _, b = _hotkey.get_state(_hotkey.NEW_NOTE_CLIP)
-            label = _hotkey.accel_to_label(b or self._hotkey_clip_binding)
+            label = self._accel_text(b or self._hotkey_clip_binding)
             if _hotkey_no_keys(_hotkey.NEW_NOTE_CLIP):
                 clip_hint.setText(_NO_KEYS)
             elif self._hotkey_clip_enabled:
@@ -1456,7 +1456,7 @@ X-GNOME-Autostart-enabled=true
                     tr("Requires GNOME (gsettings). Bind a shortcut manually instead."))
                 return
             _, b = _hotkey.get_state(_hotkey.SEARCH)
-            label = _hotkey.accel_to_label(b or self._hotkey_search_binding)
+            label = self._accel_text(b or self._hotkey_search_binding)
             if _hotkey_no_keys(_hotkey.SEARCH):
                 search_hint.setText(_NO_KEYS)
             elif self._hotkey_search_enabled:
@@ -2258,7 +2258,7 @@ X-GNOME-Autostart-enabled=true
         io_hint = QLabel(tr(
             "Export writes a portable JSON file of your ACTIVE notes (to move to "
             "another computer or re-import). Import always brings notes in as active. "
-            "To export archived notes, use “Export All” in the Manager's Archive tab."))
+            "To export archived notes, use \"Export All\" in the Manager's Archive tab."))
         io_hint.setWordWrap(True)
         io_hint.setStyleSheet(UI.HINT_STYLE)
         bl.addWidget(io_hint)
@@ -2351,12 +2351,21 @@ X-GNOME-Autostart-enabled=true
     _CHEAT_KEYCAP_PX = 15
     _CHEAT_HINT_PX   = 13
 
+    @staticmethod
+    def _key_name(key: str) -> str:
+        """Ctrl/Shift/Enter by the language's own name, as its tooltips and notes
+        write them (de "Strg", fr "Maj" — review K-111); other keys as they are."""
+        return {"Ctrl": tr("Ctrl"), "Shift": tr("Shift"), "Enter": tr("Enter")}.get(key, key)
+
+    def _accel_text(self, accel: str) -> str:
+        """A GNOME shortcut for a sentence in Settings, its keys named as the
+        cheat-sheet names them (review O-159)."""
+        from . import hotkey
+        return "+".join(map(self._key_name, hotkey.accel_to_label(accel).split("+")))
+
     def _keycap(self, text: str) -> QLabel:
-        """A single raised keycap label (cheat-sheet style B). Ctrl/Shift/Enter
-        carry the language's own names, as its tooltips and notes write them
-        (de "Strg", fr "Maj" — review K-111)."""
-        names = {"Ctrl": tr("Ctrl"), "Shift": tr("Shift"), "Enter": tr("Enter")}
-        cap = QLabel(names.get(text, text))
+        """A single raised keycap label (cheat-sheet style B)."""
+        cap = QLabel(self._key_name(text))
         cap.setStyleSheet(
             f"background:{UI.SURFACE}; border:1px solid {UI.BORDER};"
             f"border-bottom:3px solid {UI.BORDER}; border-radius:6px;"
@@ -2462,7 +2471,7 @@ X-GNOME-Autostart-enabled=true
         lst = QListWidget()
         outer.addWidget(lst)
 
-        state = {"tags": []}
+        state = {"tags": [], "when": []}
 
         def _refresh():
             row = lst.currentRow()
@@ -2470,6 +2479,7 @@ X-GNOME-Autostart-enabled=true
             lst.clear()
             gens = self.list_backups()
             state["tags"] = [g["tag"] for g in gens]
+            state["when"] = [g["when"].strftime("%Y-%m-%d %H:%M:%S") for g in gens]
             if not gens:
                 lst.addItem(tr("No backups yet."))
                 return
@@ -2489,7 +2499,7 @@ X-GNOME-Autostart-enabled=true
             if row < 0 or row >= len(state["tags"]):
                 return
             tag = state["tags"][row]
-            when = lst.currentItem().text().strip()
+            when = state["when"][row]   # not the row's text: that carries "(latest)" (review O-166)
             confirm = QMessageBox(dlg)
             confirm.setWindowTitle(tr("Restore from Backup"))
             confirm.setIcon(QMessageBox.Icon.Warning)

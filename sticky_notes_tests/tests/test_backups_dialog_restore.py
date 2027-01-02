@@ -114,9 +114,13 @@ check("javljeno „Restore complete”", infos == [tr("Restore complete")])
 
 # najnoviji red (red 0) se također može vratiti
 dlg, lst, btn = open_dialog()
+when = " ".join(app.list_backups()[0]["label"].split())
 lst.setCurrentRow(0); asked.clear(); infos.clear(); answers[:] = [Yes]
 btn.click(); QApplication.processEvents()
 check("najnoviji red (0) se vraća", texts() == ["NOVIJA"])
+# O-166 (review 2026-12): pitanje je prepisivalo cijeli redak, zajedno s „    (latest)”.
+check(f"pitanje navodi samo vrijeme kopije: {asked[0].splitlines()[0]!r}",
+      asked[0].splitlines()[0] == f"Replace your current notes with the backup from {when}?")
 
 # oštećena generacija → poruka o neuspjehu, ništa se ne mijenja
 bad = os.path.join(st.BACKUP_DIR, "notes-2026-12-01_10-00-00.bak")

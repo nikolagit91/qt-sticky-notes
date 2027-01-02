@@ -34,7 +34,14 @@ for _, rows in shortcuts.sections():
         cheat.add(row["label"])
         if row.get("hint"):
             cheat.add(row["hint"])
-required = tr_literals | cheat
+
+# Note colour names are data too: the picker shows tr(name) per dict key (K-278).
+colours = {k.value for node in ast.walk(ast.parse(open(os.path.join(_ROOT, "sticky_notes", "note.py"),
+                                                       encoding="utf-8").read()))
+           if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") in ("NOTE_COLORS", "DARK_NOTE_COLORS")
+           for k in node.value.keys}
+assert len(colours) == 16, colours
+required = tr_literals | cheat | colours
 
 codes = [c for c, _ in LANGUAGES if c != "en"]
 fail_total = 0
