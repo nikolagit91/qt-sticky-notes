@@ -13,7 +13,8 @@ from PyQt6.QtCore import Qt, QUrl, QPoint, QRect, QRectF, QSize, pyqtSignal, QTi
 from PyQt6.QtGui import (
     QTextBlockFormat, QTextCharFormat, QTextFormat, QColor, QDesktopServices,
     QTextCursor, QPainter, QPen, QPixmap, QAction, QKeySequence, QBrush, QIcon,
-    QTextListFormat, QFontMetrics, QFontMetricsF, QDragLeaveEvent, QSyntaxHighlighter,
+    QTextListFormat, QTextFrame, QTextFrameFormat, QFontMetrics, QFontMetricsF,
+    QDragLeaveEvent, QSyntaxHighlighter,
     QFontDatabase, QFontInfo, QTextDocument, QKeyEvent,
 )
 
@@ -590,6 +591,23 @@ class NoteTextEdit(QTextEdit):
             return
         self._promote_orphans(join=True)
 
+    def _orphans(self):
+        """The indented checklist lines _parent_of finds no parent for: no line of
+        the unbroken run above has a smaller indent. In one pass from the top —
+        asked line by line, each walked back over all its siblings, and a delete
+        among 1300 sub-items took 4 s (review 2026-12 O-152)."""
+        out, low = [], None                 # low: the smallest indent of the run so far
+        for bn in range(self.document().blockCount()):
+            ind = self._check_indent(bn)
+            if ind is None or self._table_edge_above(bn):
+                low = None
+            if ind is None:
+                continue
+            if ind > 0 and (low is None or low >= ind):
+                out.append(bn)
+            low = ind if low is None else min(low, ind)
+        return out
+
     def _promote_orphans(self, join: bool = False):
         """Shift orphaned checklist sub-items — indented lines with no parent line
         above them (e.g. after their parent was deleted) — left one level, together
@@ -609,9 +627,7 @@ class NoteTextEdit(QTextEdit):
             cur.beginEditBlock()
         try:
             for _ in range(7):                       # indent is clamped to 0..6
-                orphans = [bn for bn in range(doc.blockCount())
-                           if (self._check_indent(bn) or 0) > 0
-                           and self._parent_of(bn) is None]
+                orphans = self._orphans()
                 if not orphans:
                     break
                 to_shift = set()
@@ -2408,6 +2424,7 @@ class NoteTextEdit(QTextEdit):
                     changed = True
             return changed
 
+        kinds = {}      # link → its kind: one question to the disk per link, not per letter (O-153)
         guard = QTextCursor(doc)
         guard.beginEditBlock()
         # 1) per character: pixel size → points, and clear Qt's heading
@@ -2444,7 +2461,9 @@ class NoteTextEdit(QTextEdit):
             # here. The checkbox glyph is an anchor too — leave it alone.
             href = f.anchorHref()
             if f.isAnchor() and href and href != CHECK_HREF:
-                want = link_color(self.link_kind(href), False)   # stored light; drawn per note
+                if href not in kinds:
+                    kinds[href] = self.link_kind(href)
+                want = link_color(kinds[href], False)   # stored light; drawn per note
                 if f.foreground().color().name() != want or not f.fontUnderline():
                     f.setForeground(QColor(want))
                     f.setFontUnderline(True)
@@ -2755,6 +2774,19 @@ class NoteTextEdit(QTextEdit):
             QTextCursor(copy.findBlockByNumber(number)).setBlockCharFormat(fmt)
         return without_cell_code_marker(self._html_with_whole_tables(copy, copy.toHtml))
 
+    @staticmethod
+    def _char_runs(block):
+        """[(start, end, format)] of the pieces of `block` with one char format each.
+        Collected before anything is written: writing a format while walking the
+        fragments crashes Qt (K-136). Letter by letter, a cursor for each, opening
+        a note of 100,000 characters took 0.63 s (review 2026-12 O-150)."""
+        runs, it = [], block.begin()
+        while not it.atEnd():
+            f = it.fragment()
+            it += 1
+            runs.append((f.position(), f.position() + f.length(), f.charFormat()))
+        return runs
+
     def recolor_links(self):
         """Give every link the light-note colour of its kind — what the document
         stores; on a dark note the editor DRAWS the dark variant (drawn_colour),
@@ -2784,17 +2816,15 @@ class NoteTextEdit(QTextEdit):
             if self._is_code_block(b):
                 b = b.next()
                 continue
-            start = b.position()
-            for i in range(b.length() - 1):     # exclude the block separator
-                c = QTextCursor(doc)
-                c.setPosition(start + i)
-                c.setPosition(start + i + 1, QTextCursor.MoveMode.KeepAnchor)
-                f = c.charFormat()
+            for start, end, f in self._char_runs(b):
                 href = f.anchorHref()
                 if not f.isAnchor() or not href or href == CHECK_HREF:
                     continue
                 want = link_color(self.link_kind(href), False)
                 if f.foreground().color().name() != want:
+                    c = QTextCursor(doc)
+                    c.setPosition(start)
+                    c.setPosition(end, QTextCursor.MoveMode.KeepAnchor)
                     nf = QTextCharFormat()
                     nf.setForeground(QColor(want))
                     c.mergeCharFormat(nf)
@@ -3474,8 +3504,8 @@ class NoteTextEdit(QTextEdit):
         btn = self._ensure_copy_btn()
         box = self._code_region_rect(*self._copy_region)   # same rect the box is painted at
         x = int(box.right()) - btn.width() - 6             # inside the box, top-right
-        top = int(box.top()) + 4
-        btn.move(max(0, x), max(0, top))
+        top = max(int(box.top()), 0) + 4                   # 0: the box starts above the view
+        btn.move(max(0, x), top)
         btn.show(); btn.raise_()
 
     def _hide_copy_btn(self, *args):
@@ -3525,14 +3555,54 @@ class NoteTextEdit(QTextEdit):
         # centred between its neighbours (equal reserved margins), equal padding
         # here makes the OUTER gaps to the lines above/below equal too, and an
         # empty line's caret is padded evenly. Integer edges → no sub-pixel drift.
-        # Never overhang above the viewport top: a first-row region sits at the
-        # document margin (4px) and Qt IGNORES a first block's top margin, so the
-        # PAD_Y overhang would clip the rounded top into square corners. Clamp to 0
-        # so the arc always draws (costs a few px of top padding for that one case).
-        top = max(round(r1.top()) - CODE_BLOCK_PAD_Y, 0)
-        bottom = round(r2.bottom()) + CODE_BLOCK_PAD_Y
+        # Never overhang the NOTE's top or bottom: a first-row region sits at the
+        # document margin (4px) and Qt IGNORES a first block's top margin (and a
+        # last one's bottom margin), so the PAD_Y overhang would clip the rounded
+        # ends into square corners. Costs a few px of padding for those two cases.
+        # The note's edges, not the viewport's: clamped to that, a scrolled box
+        # got a rounded top in the middle of the code, and the PNG, put together
+        # from viewport-high strips, one per strip (review 2026-12 K-276).
+        bar = self.verticalScrollBar()
+        top = max(round(r1.top()) - CODE_BLOCK_PAD_Y, -bar.value())
+        bottom = min(round(r2.bottom()) + CODE_BLOCK_PAD_Y,
+                     self.viewport().height() + bar.maximum() - bar.value())
         return QRectF(inset, top,
                       self.viewport().width() - 2 * inset, bottom - top)
+
+    def _visible_blocks(self):
+        """(first, last) line that may show in the viewport — painting looks at
+        these only. It walked the whole note on every repaint: ~140 ms a key in a
+        note of a million characters, 20 s for a PNG of 4000 lines (review
+        2026-12 O-149). One line more on each side, because a code box is drawn
+        past its line's edge.
+
+        In a table the order of the text is not the order down the page (the next
+        cell starts at the top again), so a table that shows counts as a whole;
+        beside a floating frame neither is, so then it is every line."""
+        doc = self.document()
+        first, last = doc.begin(), doc.lastBlock()
+        if any(f.frameFormat().position() != QTextFrameFormat.Position.InFlow
+               for f in doc.rootFrame().childFrames()):
+            return first, last
+
+        def outermost(block):
+            """The outermost frame (table) `block` stands in; None in plain text."""
+            frame, out = QTextCursor(block).currentFrame(), None
+            while frame is not None and frame.parentFrame() is not None:
+                frame, out = frame.parentFrame(), frame
+            return out
+
+        def whole(block, edge):
+            frame = outermost(block)
+            return block if frame is None else doc.findBlock(edge(frame))
+        bottom = self.viewport().height()
+        a = whole(self.cursorForPosition(QPoint(0, 0)).block(), QTextFrame.firstPosition)
+        z = whole(self.cursorForPosition(QPoint(0, bottom)).block(), QTextFrame.lastPosition)
+        if a.previous().isValid():
+            first = whole(a.previous(), QTextFrame.firstPosition)
+        if z.next().isValid():
+            last = whole(z.next(), QTextFrame.lastPosition)
+        return first, last
 
     def _paint_code_boxes(self):
         doc = self.document()
@@ -3543,10 +3613,11 @@ class NoteTextEdit(QTextEdit):
         # paper (not an opaque rectangle floating on a translucent note).
         fill = QColor(self.code_bg_color); fill.setAlpha(self.paper_alpha)
         painter.setBrush(fill)
-        b = doc.begin()
-        while b.isValid():
+        top, end = self._visible_blocks()
+        b = top
+        while b.isValid() and b.blockNumber() <= end.blockNumber():
             if self._is_code_block(b):
-                first, last = self.code_region_at(b)
+                first, last = self.code_region_at(b)      # the whole box, also above the view
                 painter.drawRoundedRect(self._code_region_rect(first, last),
                                         CODE_BLOCK_RADIUS, CODE_BLOCK_RADIUS)
                 b = doc.findBlockByNumber(last).next()
@@ -3560,7 +3631,7 @@ class NoteTextEdit(QTextEdit):
         def scaled(c):
             c = QColor(c); c.setAlpha(c.alpha() * self.paper_alpha // 255); return c
         on_paper, in_block = scaled(self.inline_bg_color), scaled(self.code_inline_bg_color)
-        for rect, in_code in self._inline_runs():
+        for rect, in_code in self._inline_runs(top, end):
             painter.setBrush(in_block if in_code else on_paper)
             painter.drawRoundedRect(rect, CODE_INLINE_RADIUS, CODE_INLINE_RADIUS)
         painter.end()
@@ -3569,10 +3640,10 @@ class NoteTextEdit(QTextEdit):
         """Chip rects only — see _inline_runs."""
         return [rect for rect, _ in self._inline_runs()]
 
-    def _inline_runs(self):
-        """(rect, in_code_block) for every inline-code run, one rect per visual
-        line the run occupies (a run wraps rarely, but then each line segment gets
-        its own chip). Each chip extends exactly CODE_INLINE_PAD_X past the edge
+    def _inline_runs(self, first=None, end=None):
+        """(rect, in_code_block) for every inline-code run in the lines first..end
+        (without them: the whole note), one rect per visual line the run occupies
+        (a run wraps rarely, but then each line segment gets its own chip). Each chip extends exactly CODE_INLINE_PAD_X past the edge
         glyphs' INK, so every chip shows the same padding whatever letters sit at
         its edges.
 
@@ -3587,8 +3658,9 @@ class NoteTextEdit(QTextEdit):
         doc = self.document()
         hscroll = self.horizontalScrollBar().value()
         out = []
-        b = doc.begin()
-        while b.isValid():
+        b = first or doc.begin()
+        stop = (end or doc.lastBlock()).blockNumber()
+        while b.isValid() and b.blockNumber() <= stop:
             layout = b.layout()
             bstart = b.position()
             lx = layout.position().x() - hscroll        # layout x -> viewport x
@@ -4644,6 +4716,7 @@ class NoteTextEdit(QTextEdit):
         want = self.code_fg_color.name().lower()
         start = self._text_start(block)
         end = block.position() + block.length() - 1     # exclude block separator
+        kinds = {}                          # asked once per link, as when pasting (O-153)
         for i in range(start, end):
             c = QTextCursor(doc)
             c.setPosition(i)
@@ -4655,7 +4728,9 @@ class NoteTextEdit(QTextEdit):
                 nf.clearForeground()
                 href = f.anchorHref() if f.isAnchor() else ""
                 if href:                # a link has a colour of its own (K-223)
-                    nf.setForeground(QColor(link_color(self.link_kind(href), False)))
+                    if href not in kinds:
+                        kinds[href] = self.link_kind(href)
+                    nf.setForeground(QColor(link_color(kinds[href], False)))
                 c.setCharFormat(nf)
 
     def normalize_code_blocks(self, join: bool = False):
@@ -4785,8 +4860,8 @@ class NoteTextEdit(QTextEdit):
         tracks the note colour. Outside a code block it also takes a colour of
         the text's own off (_inline_ink, K-146): inline code is the note's ink.
         (Block-code chars carry a BLOCK background, not a
-        char background, so they're never touched here.) Writes only chars that
-        differ: an unconditional merge is an undo step per char even when nothing
+        char background, so they're never touched here.) Writes only runs that
+        differ: an unconditional merge is an undo step even when nothing
         changes — 7 empty Ctrl+Z steps per re-ink for one word (measured)."""
         doc = self.document()
         mark = _CODE_MARK_BG.rgba()
@@ -4794,15 +4869,13 @@ class NoteTextEdit(QTextEdit):
         edit.beginEditBlock()
         b = doc.begin()
         while b.isValid():
-            start = b.position()
             in_block = self._is_code_block(b)   # there the block's code ink rules
-            for i in range(b.length() - 1):     # exclude the block separator
-                c = QTextCursor(doc)
-                c.setPosition(start + i)
-                c.setPosition(start + i + 1, QTextCursor.MoveMode.KeepAnchor)
-                cf = c.charFormat()
+            for start, end, cf in self._char_runs(b):
                 if not self._is_inline_code(cf):
                     continue
+                c = QTextCursor(doc)
+                c.setPosition(start)
+                c.setPosition(end, QTextCursor.MoveMode.KeepAnchor)
                 if not (cf.background().color().rgba() == mark
                         and cf.fontFamilies() == [CODE_FONT_FAMILY]):
                     f = QTextCharFormat()

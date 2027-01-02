@@ -1,8 +1,8 @@
 """The About dialog carries the author signature and a Ko-fi donate button.
 
 Guards the 1.0 launch content: a signature label and a working donate button
-wired to config.DONATE_URL. Runs offscreen — verifies structure, not the
-browser call."""
+wired to config.DONATE_URL. The opener is replaced: offscreen does not stop
+xdg-open, so the real one would start the browser on every run (review T68)."""
 import sys, os, tempfile, atexit, shutil
 _SB = tempfile.mkdtemp(prefix="sn_test_")
 atexit.register(lambda: shutil.rmtree(_SB, ignore_errors=True))
@@ -21,8 +21,11 @@ def check(name, cond):
     if not cond: fails.append(name)
 
 from PyQt6.QtWidgets import QLabel, QDialog, QPushButton
+import sticky_notes.app
 from sticky_notes import config
 from sticky_notes.app import StickyNotesApp
+opened = []
+sticky_notes.app._open_url = opened.append
 app = StickyNotesApp(sys.argv[:1])
 
 app.show_about()
@@ -48,13 +51,8 @@ check("still has an OK button", any(t == "OK" for t in btexts))
 check("DONATE_URL is a non-empty ko-fi url",
       isinstance(config.DONATE_URL, str) and config.DONATE_URL.startswith("https://ko-fi.com/"))
 
-# clicking the donate button must not raise (browser call is a no-op offscreen)
-try:
-    donate[0].click()
-    clicked_ok = True
-except Exception as e:
-    print("   click raised:", e); clicked_ok = False
-check("clicking donate does not raise", clicked_ok)
+donate[0].click()
+check("clicking donate opens DONATE_URL, once", opened == [config.DONATE_URL])
 
 app.show_about()  # second call focuses existing, no duplicate
 dlgs2 = [w for w in app._open_windows if isinstance(w, QDialog)

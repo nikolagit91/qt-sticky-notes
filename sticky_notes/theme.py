@@ -5,6 +5,7 @@ user's coloured notes stand out against a quiet UI.
 """
 
 from dataclasses import dataclass, replace
+from functools import lru_cache
 from typing import Optional
 
 from PyQt6.QtWidgets import QPushButton
@@ -249,6 +250,15 @@ CODE_INLINE_MAX_ALPHA = 128   # past ~50% a tint stops being a tint and reads as
 
 
 def _code_inline_bg(box: QColor, fg: QColor) -> QColor:
+    """_find_code_inline_bg, remembered per colour pair. The search takes ~2 ms and
+    note_ink needs it for every note, every Manager row and every caret move: with
+    50 notes one step of the opacity slider took 107 ms instead of 40 (review
+    2026-12 K-275). A new QColor each time — the caller may change its own."""
+    return QColor.fromRgba(_find_code_inline_bg(box.rgba(), fg.rgba()))
+
+
+@lru_cache(maxsize=256)
+def _find_code_inline_bg(box_rgba: int, fg_rgba: int) -> int:
     """Translucent overlay for inline code INSIDE a code block, derived from the
     box, not the paper. The paper chip (ink.inline_bg) is a dark tint on light
     notes, which vanished on the dark box (contrast 1.13-1.31), and a light tint
@@ -257,6 +267,7 @@ def _code_inline_bg(box: QColor, fg: QColor) -> QColor:
     CODE_INLINE_TARGET against the box; keep the one that leaves the code text
     more readable. In practice: a lighter chip on the classic dark box, a darker
     one on a dark note's lifted panel."""
+    box, fg = QColor.fromRgba(box_rgba), QColor.fromRgba(fg_rgba)
     def over(c: QColor) -> QColor:
         a = c.alpha() / 255
         return QColor(round(c.red() * a + box.red() * (1 - a)),
@@ -277,7 +288,7 @@ def _code_inline_bg(box: QColor, fg: QColor) -> QColor:
                 break
     # Unreachable within the cap (not the case for any colour _code_box makes):
     # fall back to the strongest light tint rather than nothing.
-    return best[1] if best else QColor(255, 255, 255, CODE_INLINE_MAX_ALPHA)
+    return (best[1] if best else QColor(255, 255, 255, CODE_INLINE_MAX_ALPHA)).rgba()
 
 
 def _rel_luminance(c: QColor) -> float:

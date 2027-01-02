@@ -66,14 +66,25 @@ class ReminderScheduler:
 
     def _tick(self):
         now = time.time()
+        fired = False
         for note in list(self._app.notes.values()):
             when = getattr(note, "_reminder", None)
             if when is not None and when <= now:
+                fired = True
                 # One reminder that fails must not silence the rest (K-174).
                 try:
                     self._fire(note)
                 except Exception as e:
                     print(f"[reminders] could not fire: {e}")
+        # A hidden note is now shown: an open Manager must stop showing the
+        # "hidden" eye, whose click would hide it again (review O-15). Once for
+        # all of them: after a sleep many can be due together, and each built the
+        # whole list again (review 2026-12 O-156).
+        if fired:
+            try:
+                self._app._refresh_manager()
+            except Exception as e:
+                print(f"[reminders] could not refresh the Manager: {e}")
 
     def _fire(self, note):
         # Consume the reminder so it can't re-fire on the next tick; "Snooze"
@@ -86,9 +97,6 @@ class ReminderScheduler:
             QApplication.alert(note, 0)   # dash/overview attention as a fallback
         except RuntimeError:
             pass
-        # A hidden note is now shown: an open Manager must stop showing the
-        # "hidden" eye, whose click would hide it again (review O-15).
-        self._app._refresh_manager()
         _play_alarm_sound()   # short system alarm; best-effort, never fatal
 
         title = tr("Sticky Notes — Reminder")

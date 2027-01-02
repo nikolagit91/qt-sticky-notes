@@ -9,6 +9,7 @@ ODF and PDF go through Qt's own writers; see to_odt / to_pdf for the per-format
 quirks (notably the pixel-vs-point default-font fix).
 """
 
+import math
 import re
 
 from PyQt6.QtCore import Qt, QRectF, QPoint, QUrl
@@ -779,7 +780,7 @@ def _odt_finish(path: str, doc) -> None:
     flush against the edge — and gives the box vertical padding like the note.
     Also drops the stray <text:tab/> Qt 6.4's writer puts before every
     <text:line-break/> (U+2028: joined code lines, and Shift+Enter)."""
-    import zipfile, os
+    import io, zipfile
     from .widgets import CODE_BLOCK_MARGIN, CODE_BLOCK_PAD_Y
     pt = lambda px: f"{px * 72.0 / 96.0:g}pt"
     extra = (f' fo:padding-left="{pt(CODE_BLOCK_MARGIN)}" fo:padding-right="{pt(CODE_BLOCK_MARGIN)}"'
@@ -790,15 +791,19 @@ def _odt_finish(path: str, doc) -> None:
 
     with zipfile.ZipFile(path) as z:
         items = [(i, z.read(i.filename)) for i in z.infolist()]
-    tmp = path + ".tmp"
-    with zipfile.ZipFile(tmp, "w") as out:   # same entries/order: mimetype stays first, stored
+    done = io.BytesIO()
+    with zipfile.ZipFile(done, "w") as out:   # same entries/order: mimetype stays first, stored
         for info, data in items:
             if info.filename == "content.xml":
                 xml = re.sub(r'(<style:paragraph-properties\b[^>]*?fo:background-color="[^"]+"[^>]*?)\s*(/?>)',
                              pad, _odt_whole_tables(data.decode("utf-8"), doc))
                 data = re.sub(r'<text:tab/>\s*(<text:line-break/>)', r'\1', xml).encode("utf-8")
             out.writestr(info, data)
-    os.replace(tmp, path)
+    # Into the file itself, as the other formats: a file moved over it broke a
+    # symlink, opened a private file to others and failed where only the file
+    # can be written (review 2026-12 O-130).
+    with open(path, "wb") as f:
+        f.write(done.getvalue())
 
 
 def _odt_font_families(doc) -> None:
@@ -939,6 +944,7 @@ def to_pdf(document, path: str, page_color: str = None) -> None:
 
 PNG_SCALE = 3   # render at 3x the note's on-screen size, so the image stays crisp when zoomed
 PNG_MAX_PX = 32000   # device-pixel height cap: a very long note drops to a lower scale
+PNG_MAX_AREA = 80_000_000   # …and the area (4 bytes each): a maximized one took 750 MB (O-154)
 
 
 def render_note_png(note, path: str, scale: int = PNG_SCALE) -> None:
@@ -961,7 +967,8 @@ def render_note_png(note, path: str, scale: int = PNG_SCALE) -> None:
     bar = te.verticalScrollBar()
     vp = te.viewport().geometry()             # viewport rect inside the text edit
     w, h = te.width(), te.height() + bar.maximum()
-    scale = max(1, min(scale, PNG_MAX_PX // max(1, h)))
+    scale = max(1, min(scale, PNG_MAX_PX // max(1, h),
+                       math.isqrt(PNG_MAX_AREA // max(1, w * h))))
 
     canvas = QPixmap(w * scale, h * scale)
     canvas.setDevicePixelRatio(scale)         # paint in logical coords, store at scale x

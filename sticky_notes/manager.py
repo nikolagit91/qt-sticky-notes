@@ -311,6 +311,9 @@ class NotesManager(QWidget):
         self._btn_delete_all.setVisible(is_trash)
 
     # ── Restore helpers (respect the Active hard limit) ───────────────────────
+    # The app refreshes an open Manager after each of these actions itself.
+    _hold_refresh = False
+
     def _restore_one(self, data: dict, restore_fn):
         """Restore a single note to Active; if Active is full, say so once."""
         from .config import ACTIVE_LIMIT
@@ -318,8 +321,6 @@ class NotesManager(QWidget):
             QMessageBox.information(
                 self, tr("Active Full"),
                 tr("You already have {} active notes — the maximum.\nArchive or delete one first.").format(ACTIVE_LIMIT))
-            return
-        self.refresh()
 
     def _bulk_restore(self, source_list, restore_fn):
         """Restore as many notes as fit under the Active limit, then report once
@@ -332,9 +333,18 @@ class NotesManager(QWidget):
                 self, tr("Active Full"),
                 tr("You already have {} active notes — the maximum.").format(ACTIVE_LIMIT))
             return
-        for data in items[:capacity]:
-            restore_fn(data)
-        self.refresh()
+        # Every restored note asks for a new list, and each is longer than the last:
+        # 50 notes froze the app for 7–10 s. Built once, at the end (review 2026-12
+        # K-277) — also when one fails, so the list shows what was restored.
+        self._hold_refresh = True
+        try:
+            # The last one put away is on top; from the bottom up, they come back in
+            # the order they were put away (review 2026-12 O-155).
+            for data in reversed(items[:capacity]):
+                restore_fn(data)
+        finally:
+            self._hold_refresh = False
+            self.refresh()
         if len(items) > capacity:
             QMessageBox.information(
                 self, tr("Partly Restored"),
@@ -354,8 +364,6 @@ class NotesManager(QWidget):
             QMessageBox.information(
                 self, tr("Archive Full"),
                 tr("Archive is full ({} notes).\nRemove something from the Archive first.").format(ARCHIVE_LIMIT))
-            return
-        self.refresh()
 
     def _delete_all_trash(self):
         count = len(self.app_ref.trash_notes)
@@ -599,14 +607,10 @@ class NotesManager(QWidget):
         """)
         if kind == "active":
             btn_del.setToolTip(tr("Move to Trash"))
-            btn_del.clicked.connect(lambda _, nid=data["id"]: (
-                self.app_ref.move_note_to_trash(nid), self.refresh()
-            ))
+            btn_del.clicked.connect(lambda _, nid=data["id"]: self.app_ref.move_note_to_trash(nid))
         elif kind == "archive":
             btn_del.setToolTip(tr("Move to Trash"))
-            btn_del.clicked.connect(lambda _, d=data: (
-                self.app_ref.archive_to_trash(d), self.refresh()
-            ))
+            btn_del.clicked.connect(lambda _, d=data: self.app_ref.archive_to_trash(d))
         else:
             btn_del.setToolTip(tr("Delete permanently"))
             btn_del.clicked.connect(lambda _, d=data: self.app_ref.delete_from_trash(d))
@@ -615,6 +619,8 @@ class NotesManager(QWidget):
         return row
 
     def refresh(self):
+        if self._hold_refresh:      # Restore All: once, at its end
+            return
         for lay in (self.active_layout, self.archive_layout, self.trash_layout):
             while lay.count() > 1:
                 item = lay.takeAt(0)
